@@ -1,6 +1,7 @@
 import { getFeishuConfig } from '../../config/feishu-config.js';
 import { createFeishuAuthService } from '../../services/feishu-auth-service.js';
 import { createFeishuRecordService } from '../../services/feishu-record-service.js';
+import { createFeishuAttachmentService } from '../../services/feishu-attachment-service.js';
 import { createUserService, UserError } from './user-service.js';
 import { managementAuthorized } from './user-controller.js';
 
@@ -17,8 +18,8 @@ export class UserManagementCoordinator {
       if (!['list','get','tools','create','update'].includes(action)) return Response.json({ok:false,error:{code:'NOT_FOUND',message:'Unknown administrative action.'}},{status:404});
       if (action !== 'list' && !await managementAuthorized(request,this.env)) return Response.json({ok:false,error:{code:'ADMIN_KEY_REQUIRED',message:'Administration key required.'}},{status:401});
       const config={...getFeishuConfig(this.env),managementSecret:this.env.USER_MANAGEMENT_ADMIN_KEY};
-      const records=createFeishuRecordService(createFeishuAuthService(config));
-      const service=createUserService(config,records,this.ctx.storage);
+      const auth=createFeishuAuthService(config),records=createFeishuRecordService(auth);
+      const service=createUserService(config,records,this.ctx.storage,{attachments:createFeishuAttachmentService(auth)});
       return Response.json({ok:true,data:await service[action](await request.json())});
     } catch (error) {
       const known=error instanceof UserError;

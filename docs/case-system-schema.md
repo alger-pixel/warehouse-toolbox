@@ -55,6 +55,7 @@ Primary identity: the original default primary Text field was reused as `CASE ID
 | CASE CATEGORY NAME | Text / Long Text | `fldcgWQHl4` | — | — |
 | ASSIGNED USERS | Text / Long Text | `fldJN5ZNEN` | — | Versioned structured JSON. |
 | ASSIGNED WORKER | Text / Long Text | `fldV39PfUz` | — | — |
+| ASSISTING WORKER | Text / Long Text | `fldaPzVBE6` | — | Human-readable names only; no USER CLASS identity or permission. |
 | CASE INSTRUCTION | Text / Long Text | `fldD1n6Fv6` | — | — |
 | QUESTION SNAPSHOT | Text / Long Text | `fldCCQVHNI` | — | Versioned structured JSON. |
 | ISSUE OPTIONS SNAPSHOT | Text / Long Text | `fldXty87z4` | — | Versioned structured JSON. |

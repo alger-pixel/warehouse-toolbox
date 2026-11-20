@@ -4,14 +4,19 @@ export class UserError extends Error {
 }
 const fail = (code, message, status) => { throw new UserError(code, message, status); };
 const text = value => Array.isArray(value) ? value.map(v => v.text || '').join('') : String(value ?? '');
+const USER_PIC_FIELD = 'USER PIC';
+export const USER_PIC_MAX_BYTES = 3 * 1024 * 1024;
+const USER_PIC_TYPES = new Set(['image/jpeg','image/png','image/webp']);
+const userPicture = value => Array.isArray(value) && value.length === 1 && value[0]?.file_token ? value[0] : null;
 export const parseAccess = value => [...new Set(text(value).split('|').map(v => v.trim()).filter(Boolean))];
 export const isActiveAdmin = user => user.status === 'Active' && user.isAdmin === true;
 export const hasToolAccess = (user, tool) => user.status === 'Active' && (isActiveAdmin(user) || (user.warehouses.includes(tool.warehouse) && user.clients.includes(tool.clientId) && user.toolIds.includes(tool.toolId)));
 export function publicUser(record) {
   const f = record.fields || {};
-  return { userId: text(f['USER ID']), account: text(f.ACCOUNT), displayName: text(f['DISPLAY NAME']), status: text(f.STATUS), isAdmin: text(f['IS ADMIN']) === 'Admin', warehouses: parseAccess(f['WAREHOUSE ACCESS']), clients: parseAccess(f['CLIENT ACCESS']), toolIds: parseAccess(f['ACCESSIBLE TOOL IDS']), createdDate: f['CREATED DATE'] ?? null, updatedDate: f['UPDATED DATE'] ?? null, lastLogin: f['LAST LOGIN'] ?? null };
+  const userId=text(f['USER ID']), hasUserPic=!!userPicture(f[USER_PIC_FIELD]);
+  return { userId, account: text(f.ACCOUNT), displayName: text(f['DISPLAY NAME']), status: text(f.STATUS), isAdmin: text(f['IS ADMIN']) === 'Admin', warehouses: parseAccess(f['WAREHOUSE ACCESS']), clients: parseAccess(f['CLIENT ACCESS']), toolIds: parseAccess(f['ACCESSIBLE TOOL IDS']), createdDate: f['CREATED DATE'] ?? null, updatedDate: f['UPDATED DATE'] ?? null, lastLogin: f['LAST LOGIN'] ?? null, hasUserPic, pictureUrl:hasUserPic?`/api/users/${encodeURIComponent(userId)}/picture`:'' };
 }
-const REQUIRED_FIELDS = ['USER ID','ACCOUNT','DISPLAY NAME','PASSWORD HASH','STATUS','IS ADMIN','WAREHOUSE ACCESS','CLIENT ACCESS','ACCESSIBLE TOOL IDS','CREATED DATE','UPDATED DATE','LAST LOGIN'];
+const REQUIRED_FIELDS = ['USER ID','ACCOUNT','DISPLAY NAME','PASSWORD HASH','STATUS','IS ADMIN','WAREHOUSE ACCESS','CLIENT ACCESS','ACCESSIBLE TOOL IDS','CREATED DATE','UPDATED DATE','LAST LOGIN',USER_PIC_FIELD];
 function access(value, label) {
   if (!Array.isArray(value) || value.length > 500 || value.some(v => typeof v !== 'string' || !v.trim() || v.length > 160 || /[|\u0000-\u001f]/.test(v))) fail('INVALID_ACCESS', `${label} must contain valid individual identifiers.`);
   return [...new Set(value.map(v => v.trim()))];
@@ -20,7 +25,7 @@ function required(value, label, max = 160) {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f]/.test(value)) fail('INVALID_USER', `${label} is required and must be valid text.`);
   return value.trim();
 }
-export function createUserService(config, records, storage, { hash = hashPassword, now = Date.now } = {}) {
+export function createUserService(config, records, storage, { hash = hashPassword, now = Date.now, attachments } = {}) {
   const args = tableId => ({ appToken: config.appToken, tableId });
   function configured() { if (!config.userTableId || !config.toolTableId) fail('USER_MANAGEMENT_NOT_CONFIGURED', 'Configure USER CLASS and TOOL CLASS table IDs on the Worker.', 503); }
   async function users() {
@@ -46,7 +51,21 @@ export function createUserService(config, records, storage, { hash = hashPasswor
     }
     return result;
   }
-  const matches = (record, fields) => record && Object.entries(fields).every(([key, value]) => typeof value === 'number' ? record.fields[key] === value : text(record.fields[key]) === text(value));
+  const matches = (record, fields) => record && Object.entries(fields).every(([key, value]) => key===USER_PIC_FIELD ? JSON.stringify(record.fields[key]||[])===JSON.stringify(value||[]) : typeof value === 'number' ? record.fields[key] === value : text(record.fields[key]) === text(value));
+  async function pictureFields(change) {
+    if (change === undefined) return {};
+    if (!change || typeof change !== 'object' || Array.isArray(change)) fail('INVALID_USER_PIC','Choose a valid profile picture change.');
+    if (change.remove === true && !change.file) return { [USER_PIC_FIELD]:[] };
+    const file=change.file;
+    if (!file || typeof file.name!=='string' || !USER_PIC_TYPES.has(file.mimeType) || typeof file.base64!=='string') fail('INVALID_USER_PIC','Profile pictures must be JPEG, PNG, or WEBP images.');
+    let bytes;
+    try { bytes=Uint8Array.from(atob(file.base64),char=>char.charCodeAt(0)); } catch { fail('INVALID_USER_PIC','Profile picture data is invalid.'); }
+    if (!bytes.length || bytes.length>USER_PIC_MAX_BYTES) fail('USER_PIC_TOO_LARGE','Profile pictures must be no larger than 3 MiB.',413);
+    if (!attachments?.upload) fail('USER_PIC_STORAGE_UNAVAILABLE','Profile picture storage is unavailable.',503);
+    const extension={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.mimeType];
+    const token=await attachments.upload({appToken:config.appToken,fileName:`user-profile.${extension}`,bytes,mimeType:file.mimeType});
+    return { [USER_PIC_FIELD]:[{file_token:token}] };
+  }
   async function reconcile(rows) {
     const pending = await storage.get('pending');
     if (!pending) return;
@@ -98,7 +117,8 @@ export function createUserService(config, records, storage, { hash = hashPasswor
       userId = `U-${String(max + 1).padStart(4,'0')}`;
       await storage.put('lastUserNumber', max + 1);
     }
-    const fields = { ACCOUNT:account, 'DISPLAY NAME':displayName, STATUS:body.status, 'IS ADMIN':body.isAdmin ? 'Admin' : null, 'WAREHOUSE ACCESS':warehouses.join('|'), 'CLIENT ACCESS':clients.join('|'), 'ACCESSIBLE TOOL IDS':toolIds.join('|'), 'UPDATED DATE':now() };
+    if (create && body.userPic !== undefined) fail('USER_PIC_REQUIRES_EXISTING_USER','Save the new user before adding a profile picture.');
+    const fields = { ACCOUNT:account, 'DISPLAY NAME':displayName, STATUS:body.status, 'IS ADMIN':body.isAdmin ? 'Admin' : null, 'WAREHOUSE ACCESS':warehouses.join('|'), 'CLIENT ACCESS':clients.join('|'), 'ACCESSIBLE TOOL IDS':toolIds.join('|'), 'UPDATED DATE':now(), ...await pictureFields(body.userPic) };
     if (create) Object.assign(fields, { 'USER ID':userId, 'CREATED DATE':fields['UPDATED DATE'] });
     if (password) fields['PASSWORD HASH'] = await hash(password);
     // Persist the intent before the external write. Never persist plaintext passwords.
@@ -113,6 +133,7 @@ export function createUserService(config, records, storage, { hash = hashPasswor
   return {
     async list() { return (await users()).map(publicUser); },
     async get(body) { const found = (await users()).find(r => publicUser(r).userId === body?.userId); if (!found) fail('USER_NOT_FOUND', 'User not found.',404); return publicUser(found); },
+    async picture(userId) { const found=(await users()).find(r=>publicUser(r).userId===userId);if(!found)fail('USER_NOT_FOUND','User not found.',404);const picture=userPicture(found.fields?.[USER_PIC_FIELD]);if(!picture)fail('USER_PIC_NOT_FOUND','Profile picture not found.',404);if(!attachments?.download)fail('USER_PIC_STORAGE_UNAVAILABLE','Profile picture storage is unavailable.',503);const response=await attachments.download(picture.file_token),mime=(response.headers.get('Content-Type')||picture.type||'').split(';')[0].toLowerCase();if(!USER_PIC_TYPES.has(mime))fail('USER_PIC_INVALID_MEDIA','Profile picture media is invalid.',415);return response; },
     tools, create: body => save(body, true), update: body => save(body, false)
   };
 }

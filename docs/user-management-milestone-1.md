@@ -179,3 +179,15 @@ Available Tools has independent Warehouse and Client filters, populated dynamica
 from TOOL CLASS, with All Warehouses / All Clients defaults. They combine with AND
 and only narrow the available list; assigned tools and stored access scopes do not
 change when filtering. Scope validation and Active Admin semantics are unchanged.
+
+## USER PIC
+
+USER CLASS in Base `FGLSbhJ8taJ9KNsIp22cq9xDnuh`, table `tblH0ORSMjLeqPZA`, includes
+the optional `USER PIC` Attachment field. The application treats it as one active
+profile image. Authorized User Management edits accept JPEG, PNG, or WEBP up to
+3 MiB. Browser reads use `/api/users/{USER ID}/picture`; the Worker confirms that
+the attachment token belongs to that user's `USER PIC` field before returning it.
+Raw tokens and Feishu media URLs are never returned in the user directory.
+
+`scripts/ensure-user-pic-schema.js` owns this single-field schema check. It is
+read-only by default and creates only `USER PIC` when run with `--apply`.

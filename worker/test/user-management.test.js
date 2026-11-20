@@ -6,15 +6,15 @@ import { hashPassword } from '../src/modules/users/password.js';
 import { handleRequest } from '../src/index.js';
 import { UserManagementCoordinator } from '../src/modules/users/user-coordinator.js';
 const adminKey='test-only-administration-key-32-characters';
-const schema=['USER ID','ACCOUNT','DISPLAY NAME','PASSWORD HASH','STATUS','IS ADMIN','WAREHOUSE ACCESS','CLIENT ACCESS','ACCESSIBLE TOOL IDS','CREATED DATE','UPDATED DATE','LAST LOGIN'];
+const schema=['USER ID','ACCOUNT','DISPLAY NAME','PASSWORD HASH','STATUS','IS ADMIN','WAREHOUSE ACCESS','CLIENT ACCESS','ACCESSIBLE TOOL IDS','CREATED DATE','UPDATED DATE','LAST LOGIN','USER PIC'];
 function fixture(options={}) {
   const rows=[{record_id:'r1',fields:{'USER ID':'U-0001',ACCOUNT:'ALGER','DISPLAY NAME':'ALGER','PASSWORD HASH':'','STATUS':'Active','IS ADMIN':'Admin','WAREHOUSE ACCESS':'MKS66','CLIENT ACCESS':'B044|TINECO-TOC','ACCESSIBLE TOOL IDS':'CT-MKS66-B044-0001','CREATED DATE':100,'UPDATED DATE':200,'LAST LOGIN':150}}];
   const catalog=[{record_id:'t1',fields:{'TOOL ID':'CT-MKS66-B044-0001','TOOL NAME':'Put Away Scan',WAREHOUSE:'MKS66','CLIENT ID':'B044',STATUS:'Active'}},{record_id:'t2',fields:{'TOOL ID':'FUTURE-TOOL','TOOL NAME':'Future tool',WAREHOUSE:'MKS159','CLIENT ID':'NEW',STATUS:'Active'}}];
   const writes=[],data=new Map(); let hashCalls=0;
   const storage={get:async k=>structuredClone(data.get(k)),put:async(k,v)=>data.set(k,structuredClone(v)),delete:async k=>data.delete(k)};
   const records={listFields:async()=>schema.map(field_name=>({field_name})),listRecords:async({tableId})=>structuredClone(tableId==='users'?rows:catalog),createRecord:async({fields})=>{writes.push(structuredClone(fields));rows.push({record_id:'r'+(rows.length+1),fields:structuredClone(fields)});},updateRecord:async({recordId,fields})=>{writes.push(structuredClone(fields));Object.assign(rows.find(r=>r.record_id===recordId).fields,structuredClone(fields));}};
-  const service=createUserService({appToken:'base',userTableId:'users',toolTableId:'tools',managementSecret:adminKey},records,storage,{now:()=>1000,hash:async()=>{hashCalls++;return 'scrypt$test-only-hash';},...options});
-  return {rows,catalog,writes,data,records,storage,service,hashCalls:()=>hashCalls};
+  const uploads=[];const attachments=options.attachments||{upload:async input=>{uploads.push(input);return `pic-${uploads.length}`;},download:async()=>new Response(Uint8Array.from([1]),{headers:{'Content-Type':'image/png'}})};const service=createUserService({appToken:'base',userTableId:'users',toolTableId:'tools',managementSecret:adminKey},records,storage,{now:()=>1000,hash:async()=>{hashCalls++;return 'scrypt$test-only-hash';},...options,attachments});
+  return {rows,catalog,writes,data,records,storage,service,uploads,hashCalls:()=>hashCalls};
 }
 const createBody=(overrides={})=>({requestId:crypto.randomUUID(),account:'Bob',displayName:'Bob',status:'Active',isAdmin:false,warehouses:['MKS66'],clients:['B044'],toolIds:['CT-MKS66-B044-0001'],password:'a sufficiently long password1',...overrides});
 const editBody=(f,overrides={})=>({...publicUser(f.rows[0]),requestId:crypto.randomUUID(),password:'',...overrides});
@@ -103,3 +103,12 @@ test('create and password reset both enforce six characters with a letter and nu
   const f=fixture();await assert.rejects(f.service.create(createBody({password})),/at least 6 characters/);await assert.rejects(f.service.update(editBody(f,{password})),/at least 6 characters/);assert.equal(f.writes.length,0);assert.equal(f.hashCalls(),0);
  }
 });
+test('USER PIC upload, replacement and removal are validated and preserve identity fields',async()=>{
+  const f=fixture(),base={file:{name:'avatar.png',mimeType:'image/png',base64:btoa('image')}};
+  let user=await f.service.update(editBody(f,{userPic:base}));assert.equal(user.hasUserPic,true);assert.equal(user.pictureUrl,'/api/users/U-0001/picture');assert.deepEqual(f.writes.at(-1)['USER PIC'],[{file_token:'pic-1'}]);assert.equal(f.writes.at(-1)['USER ID'],undefined);
+  user=await f.service.update(editBody(f,{requestId:crypto.randomUUID(),userPic:{file:{name:'new.webp',mimeType:'image/webp',base64:btoa('new')}}}));assert.deepEqual(f.writes.at(-1)['USER PIC'],[{file_token:'pic-2'}]);
+  user=await f.service.update(editBody(f,{requestId:crypto.randomUUID(),userPic:{remove:true}}));assert.equal(user.hasUserPic,false);assert.deepEqual(f.writes.at(-1)['USER PIC'],[]);
+  await assert.rejects(f.service.update(editBody(f,{requestId:crypto.randomUUID(),userPic:{file:{name:'x.svg',mimeType:'image/svg+xml',base64:btoa('x')}}})),/JPEG/);
+  await assert.rejects(f.service.update(editBody(f,{requestId:crypto.randomUUID(),userPic:{file:{name:'x.png',mimeType:'image/png',base64:btoa('x'.repeat(3*1024*1024+1))}}})),/3 MiB/);
+});
+test('secure picture read validates record ownership and image content type',async()=>{const f=fixture();f.rows[0].fields['USER PIC']=[{file_token:'owned'}];const response=await f.service.picture('U-0001');assert.equal(response.headers.get('Content-Type'),'image/png');await assert.rejects(f.service.picture('U-9999'),/not found/i);f.rows[0].fields['USER PIC']=[];await assert.rejects(f.service.picture('U-0001'),/not found/i);});
