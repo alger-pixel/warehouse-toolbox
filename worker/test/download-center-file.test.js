@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DOWNLOAD_FIELDS as F,DOWNLOAD_FIELD_NAMES,DOWNLOAD_FIELD_TYPES,DOWNLOAD_FILE_TYPES,DOWNLOAD_STATUSES} from '../src/modules/download-center/download-center-fields.js';
-import {createDownloadCenterService,DOWNLOAD_FILE_MAX_BYTES,XLSX_MIME} from '../src/modules/download-center/download-center-service.js';
+import {createDownloadCenterService,DOWNLOAD_FILE_MAX_BYTES,PDF_MIME,XLSX_MIME} from '../src/modules/download-center/download-center-service.js';
 import {downloadCenterRouteFor,handleDownloadCenter} from '../src/modules/download-center/download-center-controller.js';
 
 const ID='DL-20261028-A7K3Q9',bytes=Uint8Array.from([80,75,3,4,1,2,3,4]);
@@ -16,6 +16,10 @@ function fixture(rows=[row()],upstream=new Response(bytes,{headers:{'Content-Typ
 const rejects=(service,code)=>assert.rejects(()=>service.file(ID),error=>error.code===code);
 
 test('READY XLSX resolves only its authoritative token and validates bytes',async()=>{const f=fixture(),file=await f.service.file(ID);assert.deepEqual([...file.bytes],[...bytes]);assert.equal(file.fileName,'safe.xlsx');assert.equal(file.mimeType,XLSX_MIME);assert.deepEqual(f.downloads,['PRIVATE-TOKEN']);});
+
+test('READY PDF returns authoritative bytes, application/pdf and the stored safe filename',async()=>{const pdf=Uint8Array.from(new TextEncoder().encode('%PDF-1.7\nreport\n%%EOF')),pdfRow=row('READY',{[F.fileName]:'MKS-20261113-PUIC-003-Part-Used-Inventory-Count.pdf',[F.attachment]:[{file_token:'PRIVATE-PDF',name:'MKS-20261113-PUIC-003-Part-Used-Inventory-Count.pdf',type:PDF_MIME,size:pdf.length}],[F.fileType]:'PDF',[F.fileSize]:pdf.length}),f=fixture([pdfRow],new Response(pdf,{headers:{'Content-Type':PDF_MIME,'Content-Length':String(pdf.length)}})),file=await f.service.file(ID);assert.deepEqual([...file.bytes],[...pdf]);assert.equal(file.fileName,'MKS-20261113-PUIC-003-Part-Used-Inventory-Count.pdf');assert.equal(file.mimeType,PDF_MIME);assert.deepEqual(f.downloads,['PRIVATE-PDF']);});
+
+test('PDF delivery rejects false signatures and format mismatches',async()=>{const fake=Uint8Array.from([1,2,3,4,5,6]),pdfRow=row('READY',{[F.fileName]:'report.pdf',[F.attachment]:[{file_token:'PRIVATE',name:'report.pdf',type:PDF_MIME,size:fake.length}],[F.fileType]:'PDF',[F.fileSize]:fake.length});await rejects(fixture([pdfRow],new Response(fake,{headers:{'Content-Type':PDF_MIME,'Content-Length':String(fake.length)}})).service,'DOWNLOAD_FILE_TYPE_MISMATCH');await rejects(fixture([row('READY',{[F.fileType]:'PDF'})]).service,'DOWNLOAD_FILE_TYPE_MISMATCH');});
 
 test('non-READY states never retrieve attachment bytes',async()=>{for(const [status,code]of [['PROCESSING','DOWNLOAD_NOT_READY'],['FAILED','DOWNLOAD_NOT_READY'],['ARCHIVED','DOWNLOAD_ARCHIVED']]){const f=fixture([row(status)]);await rejects(f.service,code);assert.equal(f.downloads.length,0);}});
 

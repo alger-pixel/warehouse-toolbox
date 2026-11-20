@@ -13,6 +13,8 @@ const condition=(field_name,operator,value)=>({field_name,operator,value:Array.i
 const filter=conditions=>({conjunction:'and',conditions});
 export const DOWNLOAD_FILE_MAX_BYTES=20*1024*1024;
 export const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const PDF_MIME='application/pdf';
+const FORMATS=Object.freeze({XLSX:Object.freeze({extension:'.xlsx',mimeType:XLSX_MIME}),PDF:Object.freeze({extension:'.pdf',mimeType:PDF_MIME})});
 const timestamp=value=>{const number=Number(value);return Number.isFinite(number)&&number>0?new Date(number).toISOString():null;};
 const number=value=>{const parsed=Number(value);return Number.isFinite(parsed)&&parsed>=0?parsed:null;};
 const includesBytes=(bytes,value)=>{const needle=new TextEncoder().encode(value);outer:for(let i=0;i<=bytes.length-needle.length;i++){for(let j=0;j<needle.length;j++)if(bytes[i+j]!==needle[j])continue outer;return true;}return false;};
@@ -36,18 +38,23 @@ export function createDownloadCenterService(config,records,{now=()=>Date.now(),r
  const json=value=>JSON.stringify(value);
  const safeFailure=error=>{const known=error instanceof DownloadCenterError?error.message:'Archival storage operation failed.';return clean(known).slice(0,500)||'Archival storage operation failed.';};
  async function idempotent(id,sha,generator,fileName){const page=await search({pageSize:2,fieldNames:DOWNLOAD_FIELD_NAMES,filter:filter([condition(F.parameters,'contains',id)])}),matches=page.items.map(normalizeDownload).filter(item=>item.parameters?.requestId===id);if(matches.length>1||page.hasMore)fail('IDEMPOTENCY_CONFLICT','Registration request identity is ambiguous.',409);if(!matches.length)return null;const item=matches[0];if(item.sha256!==sha||item.toolId!==generator.toolId||item.function!==generator.function||item.fileName!==fileName)fail('IDEMPOTENCY_CONFLICT','Registration request was already used for another artifact.',409);return item;}
+ const formatFor=generator=>FORMATS[generator.fileType]||null;
+ const validXlsx=bytes=>bytes.length>=4&&bytes[0]===80&&bytes[1]===75&&[3,5,7].includes(bytes[2])&&[4,6,8].includes(bytes[3])&&includesBytes(bytes,'[Content_Types].xml')&&includesBytes(bytes,'xl/workbook.xml');
+ const validPdf=bytes=>bytes.length>=5&&bytes[0]===37&&bytes[1]===80&&bytes[2]===68&&bytes[3]===70&&bytes[4]===45;
+ const validBytes=(type,bytes)=>type==='XLSX'?validXlsx(bytes):type==='PDF'?validPdf(bytes):false;
  async function register(input={}){
   await schema();const generator=getDownloadGenerator(input.generatorKey);if(!generator)fail('UNKNOWN_GENERATOR','Export generator is not supported.');const id=requestId(input.requestId),params=generatorParameters(input.parameters,id,generator),bytes=input.bytes instanceof Uint8Array?input.bytes:null;
-  if(!bytes?.length)fail('INVALID_XLSX','The XLSX file is empty.');if(bytes.length>DOWNLOAD_FILE_MAX_BYTES)fail('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
-  const fileName=safeFileName(input.fileName,'');if(!fileName||fileName!==input.fileName||!fileName.toLowerCase().endsWith('.xlsx'))fail('INVALID_XLSX','The XLSX filename is invalid.');const mime=String(input.mimeType||'').split(';')[0].trim().toLowerCase();if(mime!==XLSX_MIME)fail('INVALID_XLSX','The XLSX content type is invalid.');if(bytes.length<4||bytes[0]!==80||bytes[1]!==75||![3,5,7].includes(bytes[2])||![4,6,8].includes(bytes[3])||!includesBytes(bytes,'[Content_Types].xml')||!includesBytes(bytes,'xl/workbook.xml'))fail('INVALID_XLSX','The uploaded file is not an XLSX container.');
+  const format=formatFor(generator),invalidCode=generator.fileType==='PDF'?'INVALID_PDF':'INVALID_XLSX';if(!format)fail('UNKNOWN_GENERATOR','Export format is not supported.');
+  if(!bytes?.length)fail(invalidCode,`The ${generator.fileType} file is empty.`);if(bytes.length>DOWNLOAD_FILE_MAX_BYTES)fail('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
+  const fileName=safeFileName(input.fileName,'');if(!fileName||fileName!==input.fileName||!fileName.toLowerCase().endsWith(format.extension))fail(invalidCode,`The ${generator.fileType} filename is invalid.`);const mime=String(input.mimeType||'').split(';')[0].trim().toLowerCase();if(mime!==format.mimeType)fail(invalidCode,`The ${generator.fileType} content type is invalid.`);if(!validBytes(generator.fileType,bytes))fail(invalidCode,`The uploaded file is not a valid ${generator.fileType} document.`);
   let hash;try{hash=new Uint8Array(await digest(bytes));}catch{fail('HASH_FAILED','Unable to verify the XLSX artifact.',500);}const sha=[...hash].map(value=>value.toString(16).padStart(2,'0')).join('');if(!/^[a-f0-9]{64}$/.test(sha))fail('HASH_FAILED','Unable to verify the XLSX artifact.',500);
   const existing=await idempotent(id,sha,generator,fileName);if(existing)return {created:false,data:toDownloadDetailDto(existing)};
   const stamp=now(),downloadId=await allocate(stamp),fields={[F.id]:downloadId,[F.fileName]:fileName,[F.attachment]:[],[F.fileType]:generator.fileType,[F.fileSize]:bytes.length,[F.toolId]:generator.toolId,[F.toolName]:generator.toolName,[F.function]:generator.function,[F.sourceRoute]:generator.sourceRoute,[F.warehouse]:generator.warehouse,[F.clientId]:generator.clientId,[F.createdBy]:'',[F.createdAt]:stamp,[F.status]:'PROCESSING',[F.readyAt]:null,[F.errorMessage]:'',[F.parameters]:json(params),[F.sha256]:sha};
   let created;try{created=await records.createRecord({...args,fields});}catch{fail('DOWNLOAD_ARCHIVE_FAILED','Unable to create the Download Centre record.',502);}const recordId=created?.record_id;if(!recordId)fail('DOWNLOAD_ARCHIVE_FAILED','Unable to create the Download Centre record.',502);
   try{
-   if(!attachments?.upload)fail('DOWNLOAD_ARCHIVE_FAILED','Download storage is unavailable.',503);const token=await attachments.upload({appToken:args.appToken,fileName,bytes,mimeType:XLSX_MIME});if(!token)fail('DOWNLOAD_ARCHIVE_FAILED','Attachment upload did not complete.',502);
+   if(!attachments?.upload)fail('DOWNLOAD_ARCHIVE_FAILED','Download storage is unavailable.',503);const token=await attachments.upload({appToken:args.appToken,fileName,bytes,mimeType:format.mimeType});if(!token)fail('DOWNLOAD_ARCHIVE_FAILED','Attachment upload did not complete.',502);
    await retryable(()=>records.updateRecord({...args,recordId,fields:{[F.attachment]:[{file_token:token}]}}));const attached=normalizeDownload(await retryable(()=>records.getRecord({...args,recordId})));
-   if(attached.attachmentCount!==1||attached.attachment?.name!==fileName||attached.attachment?.size!==bytes.length||String(attached.attachment?.mimeType||'').split(';')[0].toLowerCase()!==XLSX_MIME)fail('DOWNLOAD_ARCHIVE_FAILED','Attachment verification failed.',502);
+   if(attached.attachmentCount!==1||attached.attachment?.name!==fileName||attached.attachment?.size!==bytes.length||String(attached.attachment?.mimeType||'').split(';')[0].toLowerCase()!==format.mimeType)fail('DOWNLOAD_ARCHIVE_FAILED','Attachment verification failed.',502);
    const readyAt=now();await retryable(()=>records.updateRecord({...args,recordId,fields:{[F.status]:'READY',[F.readyAt]:readyAt,[F.errorMessage]:''}}));const ready=normalizeDownload(await retryable(()=>records.getRecord({...args,recordId})));if(ready.status!=='READY'||ready.attachmentCount!==1)fail('DOWNLOAD_ARCHIVE_FAILED','Ready-state verification failed.',502);return {created:true,data:toDownloadDetailDto(ready)};
   }catch(error){try{await retryable(()=>records.updateRecord({...args,recordId,fields:{[F.status]:'FAILED',[F.errorMessage]:safeFailure(error)}}));}catch{/* Preserve the original bounded failure. */}if(error instanceof DownloadCenterError)throw error;fail('DOWNLOAD_ARCHIVE_FAILED','Could not save the export to Download Centre.',502);}
  }
@@ -62,11 +69,11 @@ export function createDownloadCenterService(config,records,{now=()=>Date.now(),r
   if(item.status!=='READY')fail('DOWNLOAD_NOT_READY','This download is not ready.',409);
   if(item.attachmentCount===0||!item.attachment?.fileToken)fail('DOWNLOAD_ATTACHMENT_MISSING','The download attachment is unavailable.',409);
   if(item.attachmentCount!==1)fail('DOWNLOAD_ATTACHMENT_AMBIGUOUS','The download attachment is ambiguous.',409);
-  if(item.fileType!=='XLSX')fail('DOWNLOAD_FILE_TYPE_MISMATCH','The stored file type is unsupported or inconsistent.',409);
-  const fileName=safeFileName(item.fileName,'download.xlsx'),attachmentName=safeFileName(item.attachment.name,'attachment.xlsx');
-  if(fileName!==item.fileName||!fileName.toLowerCase().endsWith('.xlsx')||attachmentName!==fileName)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The stored filename is invalid or inconsistent.',409);
+  const format=FORMATS[item.fileType];if(!format)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The stored file type is unsupported or inconsistent.',409);
+  const fileName=safeFileName(item.fileName,`download${format.extension}`),attachmentName=safeFileName(item.attachment.name,`attachment${format.extension}`);
+  if(fileName!==item.fileName||!fileName.toLowerCase().endsWith(format.extension)||attachmentName!==fileName)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The stored filename is invalid or inconsistent.',409);
   const attachmentType=String(item.attachment.mimeType||'').split(';')[0].trim().toLowerCase();
-  if(attachmentType!==XLSX_MIME)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The attachment type is inconsistent.',409);
+  if(attachmentType!==format.mimeType)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The attachment type is inconsistent.',409);
   for(const value of [item.fileSize,item.attachment.size])if(value==null||!Number.isInteger(value)||value<1)fail('DOWNLOAD_FILE_SIZE_MISMATCH','The stored file size is invalid.',409);
   if(item.fileSize>DOWNLOAD_FILE_MAX_BYTES||item.attachment.size>DOWNLOAD_FILE_MAX_BYTES)fail('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
   if(item.fileSize!==item.attachment.size)fail('DOWNLOAD_FILE_SIZE_MISMATCH','The stored file sizes are inconsistent.',409);
@@ -75,12 +82,12 @@ export function createDownloadCenterService(config,records,{now=()=>Date.now(),r
   const declared=Number(upstream.headers.get('Content-Length')||0),upstreamType=String(upstream.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
   if(declared>DOWNLOAD_FILE_MAX_BYTES)fail('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
   if(declared&&declared!==item.fileSize)fail('DOWNLOAD_FILE_SIZE_MISMATCH','The retrieved file size is inconsistent.',409);
-  if(upstreamType&&upstreamType!=='application/octet-stream'&&upstreamType!==XLSX_MIME)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The retrieved file type is inconsistent.',409);
+  if(upstreamType&&upstreamType!=='application/octet-stream'&&upstreamType!==format.mimeType)fail('DOWNLOAD_FILE_TYPE_MISMATCH','The retrieved file type is inconsistent.',409);
   let bytes;try{bytes=new Uint8Array(await upstream.arrayBuffer());}catch{fail('DOWNLOAD_UPSTREAM_FAILED','The stored file could not be read.',502);}
   if(bytes.length>DOWNLOAD_FILE_MAX_BYTES)fail('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
   if(bytes.length!==item.fileSize)fail('DOWNLOAD_FILE_SIZE_MISMATCH','The retrieved file size is inconsistent.',409);
-  if(bytes.length<4||bytes[0]!==80||bytes[1]!==75||![3,5,7].includes(bytes[2])||![4,6,8].includes(bytes[3]))fail('DOWNLOAD_FILE_TYPE_MISMATCH','The retrieved file content is not a valid XLSX container.',409);
-  return {bytes,fileName,mimeType:XLSX_MIME,size:bytes.length,sha256:item.sha256};
+  const valid=item.fileType==='XLSX'?bytes.length>=4&&bytes[0]===80&&bytes[1]===75&&[3,5,7].includes(bytes[2])&&[4,6,8].includes(bytes[3]):validPdf(bytes);if(!valid)fail('DOWNLOAD_FILE_TYPE_MISMATCH',`The retrieved file content is not a valid ${item.fileType} document.`,409);
+  return {bytes,fileName,mimeType:format.mimeType,size:bytes.length,sha256:item.sha256};
  }
  return {list,get,file,register,_test:{schema,exact,allocate}};
 }

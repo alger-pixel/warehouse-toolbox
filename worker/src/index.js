@@ -37,7 +37,7 @@ export { SopProjectCoordinator } from "./modules/sops/sop-coordinator.js";
 import { createPartUsedCoordinatorClient } from './modules/part-used/part-used-coordinator.js';
 export { PartUsedCoordinator } from './modules/part-used/part-used-coordinator.js';
 import { allowedOrigins, corsHeaders, errorResponse, json } from "./utils/response.js";
-import { shouldBlockProductionMutation } from './security/mutation-guard.js';
+import { localAuthorizedMutationAllowed, shouldBlockProductionMutation } from './security/mutation-guard.js';
 import { b044LocalTestConfig, isB044LocalTestMode } from './modules/b044-put-away/local-test-data.js';
 import {operationNewsRouteFor,handleOperationNews} from './modules/operation-news/operation-news-controller.js';
 import {createOperationNewsService} from './modules/operation-news/operation-news-service.js';
@@ -45,6 +45,8 @@ import {downloadCenterRouteFor,handleDownloadCenter} from './modules/download-ce
 import {createDownloadCenterService} from './modules/download-center/download-center-service.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
+let localMutationWarningPrinted=false;
+function warnForLocalAuthorizedMutations(env){if(!localMutationWarningPrinted&&localAuthorizedMutationAllowed(env)){localMutationWarningPrinted=true;console.warn('LOCAL AUTHORIZED MUTATION MODE: ENABLED — local development may write production operational data.');}}
 function requestId(request) { return request.headers.get("X-Request-ID") || crypto.randomUUID(); }
 function sopRouteFor(pathname){if(pathname==='/api/sops')return 'sops-list';const asset=pathname.match(/^\/api\/sops\/([^/]+)\/assets\/([^/]+)$/);if(asset)return {name:'sops-asset',sopId:decodeURIComponent(asset[1]),assetId:decodeURIComponent(asset[2])};const excel=pathname.match(/^\/api\/sops\/([^/]+)\/excel$/);if(excel)return {name:'sops-excel',sopId:decodeURIComponent(excel[1])};const project=pathname.match(/^\/api\/sops\/([^/]+)$/);return project?{name:'sops-get',sopId:decodeURIComponent(project[1])}:null;}
 function sopMethodAllowed(route,method){return route==='sops-list'?['GET','POST'].includes(method):route==='sops-get'?['GET','PUT','DELETE'].includes(method):route==='sops-excel'?method==='POST':route==='sops-asset'&&method==='GET';}
@@ -59,6 +61,7 @@ async function readJson(request, limit = MAX_BODY_BYTES) {
 }
 
 export async function handleRequest(request, env) {
+  warnForLocalAuthorizedMutations(env);
   const started = Date.now(); const id = requestId(request); const pathname=new URL(request.url).pathname;const routeMatch = caseRouteFor(pathname)||caseCategoryRouteFor(pathname)||projectRouteFor(pathname)||operationNewsRouteFor(pathname)||downloadCenterRouteFor(pathname)||sopRouteFor(pathname)||partUsedReportRouteFor(pathname)||partUsedRouteFor(pathname)||routeFor(pathname);let route=typeof routeMatch==='string'?routeMatch:routeMatch.name;if(route==='part-used-report-list'&&request.method==='POST')route='part-used-report-create';if(route==='safety-icons-list'&&request.method==='POST')route='safety-icons-create';if(route==='sops-list'&&request.method==='POST')route='sops-create';if(route==='sops-get'&&request.method==='PUT')route='sops-update';if(route==='sops-get'&&request.method==='DELETE')route='sops-delete'; const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") {
     if (!origin || !allowedOrigins(env).has(origin)) return errorResponse(403, "CORS_DENIED", "Origin is not allowed.", false, id, request, env);
@@ -77,7 +80,7 @@ export async function handleRequest(request, env) {
   }
   if (route === "not-found") return errorResponse(404, "NOT_FOUND", "Route not found.", false, id, request, env);
   if (!(route.startsWith('sops-') ? sopMethodAllowed(route==='sops-create'?'sops-list':['sops-update','sops-delete'].includes(route)?'sops-get':route,request.method) : methodAllowed(route, request.method))) return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed.", false, id, request, env);
-  if (route === "health") return json({ ok: true, service: "mkite-secure-api" }, 200, request, env);
+  if (route === "health") return json({ ok: true, service: "mkite-secure-api",...(env.WORKER_RUNTIME_ENVIRONMENT==='development'?{localMutationAuthorized:localAuthorizedMutationAllowed(env)}:{}) }, 200, request, env);
   if(route==='users-picture'){try{const config=getFeishuConfig(env),auth=createFeishuAuthService(config),records=createFeishuRecordService(auth),service=createUserService(config,records,null,{attachments:createFeishuAttachmentService(auth)}),response=await service.picture(routeMatch.userId),headers=new Headers({'Content-Type':response.headers.get('Content-Type'),'Content-Disposition':'inline','Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});for(const [key,value] of Object.entries(corsHeaders(request,env)))headers.set(key,value);return new Response(response.body,{status:200,headers});}catch(error){const known=error instanceof UserError;return errorResponse(known?error.status:502,known?error.code:'USER_PIC_FAILED',known?error.message:'Unable to load the profile picture.',!known,id,request,env);}}
   if(route==='part-used-report-picture'&&request.method==='GET'){try{const response=await createPartUsedCoordinatorClient(env).picture(routeMatch.reportId,routeMatch.pictureId),type=response.headers.get('Content-Type')||'application/octet-stream',headers=new Headers({'Content-Type':type,'Content-Disposition':'inline','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});for(const [key,value] of Object.entries(corsHeaders(request,env)))headers.set(key,value);return new Response(response.body,{status:response.status,headers});}catch(error){return errorResponse(error.status||502,error.code||'REPORT_PICTURE_FAILED',error.message||'Unable to load the report picture.',error.status>=500,id,request,env);}}
   if(['part-used-query','part-used-summary','part-used-report-list','part-used-report-get'].includes(route)){try{const filters=Object.fromEntries(new URL(request.url).searchParams),client=createPartUsedCoordinatorClient(env),data=route==='part-used-summary'?await client.summary(filters):route==='part-used-query'?await client.query(filters):route==='part-used-report-list'?await client.listReports(filters):await client.getReport(routeMatch.reportId);return json({ok:true,data},200,request,env);}catch(error){return errorResponse(error.status||502,error.code||'PART_USED_FAILED',error.message||'Unable to read Part Used records.',error.status!==400,id,request,env);}}

@@ -9,7 +9,7 @@ async function registration(request){
  const declared=Number(request.headers.get('Content-Length')||0);if(declared>21*1024*1024)throw new DownloadCenterError('DOWNLOAD_FILE_TOO_LARGE','The download exceeds the 20 MiB limit.',413);
  let form;try{form=await request.formData();}catch{throw new DownloadCenterError('INVALID_REQUEST','Registration form data is invalid.');}
  const allowed=new Set(['generatorKey','requestId','parameters','file']);for(const key of form.keys())if(!allowed.has(key))throw new DownloadCenterError('INVALID_REQUEST',`Unsupported registration field: ${key}.`);
- const file=form.get('file');if(!(file instanceof File))throw new DownloadCenterError('INVALID_REQUEST','An XLSX file is required.');
+ const file=form.get('file');if(!(file instanceof File))throw new DownloadCenterError('INVALID_REQUEST','A generated file is required.');
  let parameters={};const raw=form.get('parameters');if(raw!=null&&raw!==''){if(typeof raw!=='string'||raw.length>4096)throw new DownloadCenterError('INVALID_REQUEST','PARAMETERS are invalid.');try{parameters=JSON.parse(raw);}catch{throw new DownloadCenterError('INVALID_REQUEST','PARAMETERS are invalid.');}}
  return {generatorKey:form.get('generatorKey'),requestId:form.get('requestId'),parameters,fileName:file.name,mimeType:file.type,bytes:new Uint8Array(await file.arrayBuffer())};
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRequest } from '../src/index.js';
-import { isMutationRequest,shouldBlockProductionMutation } from '../src/security/mutation-guard.js';
+import { isMutationRequest,localAuthorizedMutationAllowed,shouldBlockProductionMutation } from '../src/security/mutation-guard.js';
 
 const origin='http://127.0.0.1:5501';
 const base={ALLOWED_ORIGINS:origin,FEISHU_DATA_ENVIRONMENT:'production',WORKER_RUNTIME_ENVIRONMENT:'development'};
@@ -33,6 +33,35 @@ test('production Cloudflare runtime preserves authorized production mutation beh
 test('production-shaped requests still fail closed when the deployment-only authorization secret is absent',async()=>{
  const response=await handleRequest(productionRequest('/api/b044/put-away/create-picking-list'),{...configured,WORKER_RUNTIME_ENVIRONMENT:'production'});
  assert.equal(response.status,403);assert.equal((await response.json()).error.code,'LOCAL_PRODUCTION_MUTATION_BLOCKED');
+});
+
+test('local authorized mutation mode is disabled by default and rejects false or invalid server values',()=>{
+ for(const value of [undefined,'','false','disabled','ENABLED',' enabled ']){
+  const env={...configured,...(value===undefined?{}:{MKITE_LOCAL_PRODUCTION_MUTATIONS:value})};
+  assert.equal(localAuthorizedMutationAllowed(env),false);assert.equal(shouldBlockProductionMutation(request('/api/part-used-inventory-count/reports'),env,'part-used-report-create',null),true);
+ }
+});
+
+test('explicit server-side local authorization permits classified mutations while preserving downstream Part Used validation',async()=>{
+ let called=0;const local={...configured,MKITE_LOCAL_PRODUCTION_MUTATIONS:'enabled',PART_USED:{idFromName:name=>{assert.equal(name,'part-used-ledger');return name;},get:()=>({fetch:async()=>{called++;return Response.json({ok:false,error:{code:'INVALID_REPORT_REQUEST',message:'A stable generation request is required.',retryable:false}},{status:400});}})}};
+ assert.equal(localAuthorizedMutationAllowed(local),true);assert.equal(shouldBlockProductionMutation(request('/api/part-used-inventory-count/reports'),local,'part-used-report-create',null),false);
+ const response=await handleRequest(request('/api/part-used-inventory-count/reports'),local),payload=await response.json();assert.equal(response.status,400);assert.equal(payload.error.code,'INVALID_REPORT_REQUEST');assert.equal(called,1);
+});
+
+test('localhost and browser-controlled URL, Origin, Host, and headers cannot self-authorize',()=>{
+ const attempts=[
+  request('/api/part-used-inventory-count/reports?MKITE_LOCAL_PRODUCTION_MUTATIONS=enabled'),
+  new Request('http://localhost:8787/api/part-used-inventory-count/reports',{method:'POST',headers:{Origin:'http://localhost:5501','Content-Type':'application/json'},body:'{}'}),
+  request('/api/part-used-inventory-count/reports'),request('/api/part-used-inventory-count/reports')
+ ];
+ attempts[2].headers.set('Host','127.0.0.1:8787');attempts[3].headers.set('X-MKITE-LOCAL-PRODUCTION-MUTATIONS','enabled');
+ for(const attempt of attempts)assert.equal(shouldBlockProductionMutation(attempt,configured,'part-used-report-create',null),true);
+});
+
+test('local authorization has no effect in production runtime and production health shape is unchanged',async()=>{
+ const production={...configured,WORKER_RUNTIME_ENVIRONMENT:'production',MKITE_LOCAL_PRODUCTION_MUTATIONS:'enabled'};
+ assert.equal(localAuthorizedMutationAllowed(production),false);assert.equal(shouldBlockProductionMutation(productionRequest('/api/part-used-inventory-count/reports'),production,'part-used-report-create',null),true);
+ const health=await handleRequest(new Request('https://api.example/api/health'),production),payload=await health.json();assert.deepEqual(payload,{ok:true,service:'mkite-secure-api'});
 });
 
 test('local test target permits only B044 mutations and cannot be activated by request headers',async()=>{
