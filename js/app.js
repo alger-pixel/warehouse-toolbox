@@ -250,6 +250,7 @@
     else if (route.view === "operation-news/post") title = "Post Operation News";
     else if (route.view === "operation-news/detail") title = "Operation News Detail";
     else if (route.view === "download-center") title = "Download Centre";
+    else if (route.view.startsWith("material-production")) title = route.view.endsWith("check-in") ? "Material Check In" : route.view.endsWith("check-out") ? "Material Check Out" : route.view.endsWith("maintenance") ? "Material / Production Maintenance" : "Material / Production";
     else if (route.view === "cases") title = "Case Operations";
     else if (route.view === "cases/create") title = "Create Case";
     else if (route.view === "cases/report") title = "Report Case";
@@ -264,7 +265,7 @@
     else if (route.view === "client") title = window.MkiteClientRegistry.get(route.clientId)?.name || "Client Tools";
     else title = route.view === "tools" ? "Assisting Tools" : route.view === "client-tools" ? "Client Tools" : route.view === "in-house-tools" ? "In House Tools" : route.view.charAt(0).toUpperCase() + route.view.slice(1);
     sectionTitle.textContent = title; document.title = `${title} | MKITE Warehouse Tools`;
-    const navigationRoute = route.view.startsWith("projects") || route.view.startsWith("cases") || route.view.startsWith("operation-news") ? "projects" : route.view.startsWith("settings/") ? "settings" : route.view === "tool" ? "tools" : route.view === "in-house-tool" ? "in-house-tools" : ["client", "client-tool"].includes(route.view) ? "client-tools" : route.view;
+    const navigationRoute = route.view.startsWith("projects") || route.view.startsWith("cases") || route.view.startsWith("operation-news") ? "projects" : route.view.startsWith("material-production") ? "material-production" : route.view.startsWith("settings/") ? "settings" : route.view === "tool" ? "tools" : route.view === "in-house-tool" ? "in-house-tools" : ["client", "client-tool"].includes(route.view) ? "client-tools" : route.view;
     document.querySelectorAll(".nav-item").forEach((item) => { const active = (item.dataset.route||item.dataset.navRoute) === navigationRoute; item.classList.toggle("is-active", active); if (active) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current"); });
     if (route.view === "operating-dashboard") { activeToolModule=window.MkiteOperatingDashboard; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent}); }
     else if (route.view === "dashboard") renderDashboard();
@@ -275,6 +276,7 @@
     else if (route.view === "operation-news/post") { activeToolModule=window.MkitePostNews; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent}); }
     else if (route.view === "operation-news/detail") { activeToolModule=window.MkiteNewsDetail; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent,newsId:route.newsId}); }
     else if (route.view === "download-center") { activeToolModule=window.MkiteDownloadCenter; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent}); }
+    else if (route.view.startsWith("material-production")) { activeToolModule=window.MkiteMaterialProduction; mainContent.innerHTML=activeToolModule.render(route.view); activeToolModule.init({root:mainContent,view:route.view}); }
     else if (route.view === "cases") { activeToolModule=window.MkiteCaseOperations; mainContent.innerHTML=activeToolModule.renderHub(); }
     else if (route.view === "cases/create") { activeToolModule=window.MkiteCreateCase; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent}); }
     else if (route.view === "cases/report") { activeToolModule=window.MkiteReportCase; mainContent.innerHTML=activeToolModule.render(); activeToolModule.init({root:mainContent}); }

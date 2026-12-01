@@ -37,12 +37,21 @@ export { SopProjectCoordinator } from "./modules/sops/sop-coordinator.js";
 import { createPartUsedCoordinatorClient } from './modules/part-used/part-used-coordinator.js';
 export { PartUsedCoordinator } from './modules/part-used/part-used-coordinator.js';
 import { allowedOrigins, corsHeaders, errorResponse, json } from "./utils/response.js";
-import { localAuthorizedMutationAllowed, shouldBlockProductionMutation } from './security/mutation-guard.js';
+import { localAuthorizedMutationAllowed,materialControlLocalIntegrationEnabled,shouldBlockProductionMutation } from './security/mutation-guard.js';
 import { b044LocalTestConfig, isB044LocalTestMode } from './modules/b044-put-away/local-test-data.js';
 import {operationNewsRouteFor,handleOperationNews} from './modules/operation-news/operation-news-controller.js';
 import {createOperationNewsService} from './modules/operation-news/operation-news-service.js';
 import {downloadCenterRouteFor,handleDownloadCenter} from './modules/download-center/download-center-controller.js';
 import {createDownloadCenterService} from './modules/download-center/download-center-service.js';
+import {materialControlRouteFor,handleMaterialControl} from './modules/material-control/material-control-controller.js';
+import {createMaterialControlService} from './modules/material-control/material-control-service.js';
+import {createMaterialControlCoordinatorClient} from './modules/material-control/material-control-coordinator.js';
+import {createProductionAutomationClient} from './modules/material-control/production-automation-client.js';
+import {automationGateEnabled} from './modules/material-control/production-automation-runtime.js';
+import {createMaterialControlLocalTestOverlay,isMaterialControlLocalTestMode} from './modules/material-control/local-test-data.js';
+import {isControlledRealTestMode} from './modules/material-control/controlled-real-test.js';
+export {MaterialControlCoordinator} from './modules/material-control/material-control-coordinator.js';
+export {ProductionResultAutomationCoordinator} from './modules/material-control/production-result-automation-coordinator.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 let localMutationWarningPrinted=false;
@@ -60,9 +69,9 @@ async function readJson(request, limit = MAX_BODY_BYTES) {
   try { return { body: JSON.parse(text || "{}") }; } catch (error) { return { invalid: true }; }
 }
 
-export async function handleRequest(request, env) {
+export async function handleRequest(request, env, executionCtx) {
   warnForLocalAuthorizedMutations(env);
-  const started = Date.now(); const id = requestId(request); const pathname=new URL(request.url).pathname;const routeMatch = caseRouteFor(pathname)||caseCategoryRouteFor(pathname)||projectRouteFor(pathname)||operationNewsRouteFor(pathname)||downloadCenterRouteFor(pathname)||sopRouteFor(pathname)||partUsedReportRouteFor(pathname)||partUsedRouteFor(pathname)||routeFor(pathname);let route=typeof routeMatch==='string'?routeMatch:routeMatch.name;if(route==='part-used-report-list'&&request.method==='POST')route='part-used-report-create';if(route==='safety-icons-list'&&request.method==='POST')route='safety-icons-create';if(route==='sops-list'&&request.method==='POST')route='sops-create';if(route==='sops-get'&&request.method==='PUT')route='sops-update';if(route==='sops-get'&&request.method==='DELETE')route='sops-delete'; const origin = request.headers.get("Origin");
+  const started = Date.now(); const id = requestId(request); const pathname=new URL(request.url).pathname;const routeMatch = materialControlRouteFor(pathname)||caseRouteFor(pathname)||caseCategoryRouteFor(pathname)||projectRouteFor(pathname)||operationNewsRouteFor(pathname)||downloadCenterRouteFor(pathname)||sopRouteFor(pathname)||partUsedReportRouteFor(pathname)||partUsedRouteFor(pathname)||routeFor(pathname);let route=typeof routeMatch==='string'?routeMatch:routeMatch.name;if(route==='part-used-report-list'&&request.method==='POST')route='part-used-report-create';if(route==='safety-icons-list'&&request.method==='POST')route='safety-icons-create';if(route==='sops-list'&&request.method==='POST')route='sops-create';if(route==='sops-get'&&request.method==='PUT')route='sops-update';if(route==='sops-get'&&request.method==='DELETE')route='sops-delete'; const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") {
     if (!origin || !allowedOrigins(env).has(origin)) return errorResponse(403, "CORS_DENIED", "Origin is not allowed.", false, id, request, env);
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
@@ -78,9 +87,12 @@ export async function handleRequest(request, env) {
   if (route === 'download-center') {
     return handleDownloadCenter(request,env,id,routeMatch,{serviceFactory:()=>{const config=getFeishuConfig(env),auth=createFeishuAuthService(config),records=createFeishuRecordService(auth);return createDownloadCenterService(config,records,{attachments:createFeishuAttachmentService(auth)});}});
   }
+  if (route === 'material-control') {
+    return handleMaterialControl(request,env,id,routeMatch,{serviceFactory:()=>{const config=getFeishuConfig(env),auth=createFeishuAuthService(config),service=createMaterialControlService(config,createFeishuRecordService(auth),createFeishuAttachmentService(auth),{automationGate:automationGateEnabled(env),eventVerificationConfigured:Boolean(env.FEISHU_EVENT_VERIFICATION_TOKEN)});if(!isMaterialControlLocalTestMode(env))return service;const overlay=createMaterialControlLocalTestOverlay(service),status=overlay.automationStatus;overlay.automationStatus=async()=>({...await status(),controlledRealTestMode:isControlledRealTestMode(env)});return overlay;},coordinatorClient:()=>createMaterialControlCoordinatorClient(env),automationClient:()=>createProductionAutomationClient(env),executionCtx});
+  }
   if (route === "not-found") return errorResponse(404, "NOT_FOUND", "Route not found.", false, id, request, env);
   if (!(route.startsWith('sops-') ? sopMethodAllowed(route==='sops-create'?'sops-list':['sops-update','sops-delete'].includes(route)?'sops-get':route,request.method) : methodAllowed(route, request.method))) return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed.", false, id, request, env);
-  if (route === "health") return json({ ok: true, service: "mkite-secure-api",...(env.WORKER_RUNTIME_ENVIRONMENT==='development'?{localMutationAuthorized:localAuthorizedMutationAllowed(env)}:{}) }, 200, request, env);
+  if (route === "health") return json({ ok: true, service: "mkite-secure-api",...(env.WORKER_RUNTIME_ENVIRONMENT==='development'?{localMutationAuthorized:localAuthorizedMutationAllowed(env),materialControlIntegrationAuthorized:materialControlLocalIntegrationEnabled(env),materialControlLocalTest:isMaterialControlLocalTestMode(env),materialOneRecordTest:isControlledRealTestMode(env)}:{}) }, 200, request, env);
   if(route==='users-picture'){try{const config=getFeishuConfig(env),auth=createFeishuAuthService(config),records=createFeishuRecordService(auth),service=createUserService(config,records,null,{attachments:createFeishuAttachmentService(auth)}),response=await service.picture(routeMatch.userId),headers=new Headers({'Content-Type':response.headers.get('Content-Type'),'Content-Disposition':'inline','Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});for(const [key,value] of Object.entries(corsHeaders(request,env)))headers.set(key,value);return new Response(response.body,{status:200,headers});}catch(error){const known=error instanceof UserError;return errorResponse(known?error.status:502,known?error.code:'USER_PIC_FAILED',known?error.message:'Unable to load the profile picture.',!known,id,request,env);}}
   if(route==='part-used-report-picture'&&request.method==='GET'){try{const response=await createPartUsedCoordinatorClient(env).picture(routeMatch.reportId,routeMatch.pictureId),type=response.headers.get('Content-Type')||'application/octet-stream',headers=new Headers({'Content-Type':type,'Content-Disposition':'inline','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});for(const [key,value] of Object.entries(corsHeaders(request,env)))headers.set(key,value);return new Response(response.body,{status:response.status,headers});}catch(error){return errorResponse(error.status||502,error.code||'REPORT_PICTURE_FAILED',error.message||'Unable to load the report picture.',error.status>=500,id,request,env);}}
   if(['part-used-query','part-used-summary','part-used-report-list','part-used-report-get'].includes(route)){try{const filters=Object.fromEntries(new URL(request.url).searchParams),client=createPartUsedCoordinatorClient(env),data=route==='part-used-summary'?await client.summary(filters):route==='part-used-query'?await client.query(filters):route==='part-used-report-list'?await client.listReports(filters):await client.getReport(routeMatch.reportId);return json({ok:true,data},200,request,env);}catch(error){return errorResponse(error.status||502,error.code||'PART_USED_FAILED',error.message||'Unable to read Part Used records.',error.status!==400,id,request,env);}}
@@ -123,4 +135,4 @@ export async function handleRequest(request, env) {
   }
 }
 
-export default { fetch: handleRequest };
+export default {fetch:handleRequest,async scheduled(controller,env){if(!automationGateEnabled(env))return;await createProductionAutomationClient(env).reconcile();}};

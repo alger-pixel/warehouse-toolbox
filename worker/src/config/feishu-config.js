@@ -22,6 +22,11 @@ export function getFeishuConfig(env) {
     caseClassTableId: typeof env.FEISHU_CASE_CLASS_TABLE_ID === "string" ? env.FEISHU_CASE_CLASS_TABLE_ID.trim() : "",
     operationNewsTableId: typeof env.FEISHU_OPERATION_NEWS_TABLE_ID === "string" ? env.FEISHU_OPERATION_NEWS_TABLE_ID.trim() : "",
     downloadCenterTableId: typeof env.FEISHU_DOWNLOAD_CENTER_TABLE_ID === "string" ? env.FEISHU_DOWNLOAD_CENTER_TABLE_ID.trim() : "",
+    materialClassTableId: typeof env.FEISHU_MATERIAL_CLASS_TABLE_ID === "string" ? env.FEISHU_MATERIAL_CLASS_TABLE_ID.trim() : "",
+    materialTransactionTableId: typeof env.FEISHU_MATERIAL_TRANSACTION_TABLE_ID === "string" ? env.FEISHU_MATERIAL_TRANSACTION_TABLE_ID.trim() : "",
+    productionActionTableId: typeof env.FEISHU_PRODUCTION_ACTION_TABLE_ID === "string" ? env.FEISHU_PRODUCTION_ACTION_TABLE_ID.trim() : "",
+    productionMaterialRecipeTableId: typeof env.FEISHU_PRODUCTION_MATERIAL_RECIPE_TABLE_ID === "string" ? env.FEISHU_PRODUCTION_MATERIAL_RECIPE_TABLE_ID.trim() : "",
+    productionResultAutomationTableId: typeof env.FEISHU_PRODUCTION_RESULT_AUTOMATION_TABLE_ID === "string" ? env.FEISHU_PRODUCTION_RESULT_AUTOMATION_TABLE_ID.trim() : "",
     warehouseTimeZone: typeof env.WAREHOUSE_TIME_ZONE === "string" && env.WAREHOUSE_TIME_ZONE.trim() ? env.WAREHOUSE_TIME_ZONE.trim() : "America/Toronto"
   };
 }

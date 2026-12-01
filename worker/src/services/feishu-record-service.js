@@ -28,7 +28,16 @@ export function createFeishuRecordService(authService, options = {}) {
   }
 
   return {
-    async listRecords({ appToken, tableId, fieldNames = [] }) {
+    async listTables({ appToken }) {
+      const tables = []; let pageToken = "";
+      do {
+        const query = new URLSearchParams({ page_size: "100" }); if (pageToken) query.set("page_token", pageToken);
+        const data = await request(`${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables?${query}`, { method: "GET" }, "table list");
+        tables.push(...(data.items || [])); pageToken = data.has_more && data.page_token ? String(data.page_token) : "";
+      } while (pageToken);
+      return tables;
+    },
+    async listRecords({ appToken, tableId, fieldNames = [], maxRecords = Infinity }) {
       const records = []; let pageToken = "";
       do {
         const query = new URLSearchParams({ page_size: "500" });
@@ -39,8 +48,14 @@ export function createFeishuRecordService(authService, options = {}) {
         const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records?${query}`;
         const data = await request(url, { method: "GET" }, "record list");
         records.push(...(Array.isArray(data.items) ? data.items : [])); pageToken = data.has_more && data.page_token ? String(data.page_token) : "";
-      } while (pageToken);
-      return records;
+      } while (pageToken && records.length < maxRecords);
+      return records.slice(0, maxRecords);
+    },
+    async listRecordsPage({ appToken, tableId, pageSize = 500, pageToken = '', fieldNames = [], automaticFields = true }) {
+      const query = new URLSearchParams({ page_size: String(Math.min(500, Math.max(1, pageSize))), automatic_fields: String(Boolean(automaticFields)) });
+      if (fieldNames.length) query.set('field_names', JSON.stringify(fieldNames)); if (pageToken) query.set('page_token', pageToken);
+      const data = await request(`${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records?${query}`, { method: 'GET' }, 'record page list');
+      return { items: Array.isArray(data.items) ? data.items : [], hasMore: Boolean(data.has_more), pageToken: data.page_token || '' };
     },
     async listFields({ appToken, tableId }) {
       const fields = []; let pageToken = "";
@@ -73,6 +88,11 @@ export function createFeishuRecordService(authService, options = {}) {
       const data = await request(url, { method: "POST", body: JSON.stringify({ fields }) }, "record creation");
       return data.record || {};
     },
+    async createRecords({ appToken, tableId, records }) {
+      const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/batch_create`;
+      const data = await request(url, { method: "POST", body: JSON.stringify({ records }) }, "record batch creation");
+      return Array.isArray(data.records) ? data.records : [];
+    },
     async getRecord({ appToken, tableId, recordId }) {
       const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/${encodeURIComponent(recordId)}`;
       const data = await request(url, { method: "GET" }, "record retrieval");
@@ -82,6 +102,11 @@ export function createFeishuRecordService(authService, options = {}) {
       const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/${encodeURIComponent(recordId)}`;
       const data = await request(url, { method: "PUT", body: JSON.stringify({ fields }) }, "record update");
       return data.record || {};
+    },
+    async updateRecords({ appToken, tableId, records }) {
+      const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/batch_update`;
+      const data = await request(url, { method: "POST", body: JSON.stringify({ records }) }, "record batch update");
+      return Array.isArray(data.records) ? data.records : [];
     },
     async deleteRecord({ appToken, tableId, recordId }) {
       const url = `${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/${encodeURIComponent(recordId)}`;

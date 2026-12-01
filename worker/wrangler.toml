@@ -14,6 +14,11 @@ FEISHU_CASE_CATEGORY_TABLE_ID = "tblwFyckkj7CxLnt" # CASE CATEGORY
 FEISHU_CASE_CLASS_TABLE_ID = "tbluJiLs4arOJgt6" # CASE CLASS
 FEISHU_OPERATION_NEWS_TABLE_ID = "tblDtVM9sB1i4D2Q" # OPERATION NEWS POST CLASS
 FEISHU_DOWNLOAD_CENTER_TABLE_ID = "tblHWe1ZH7F8IL8D" # DOWNLOAD CENTER CLASS
+FEISHU_MATERIAL_CLASS_TABLE_ID = "tbliawQaxMQTjouT"
+FEISHU_MATERIAL_TRANSACTION_TABLE_ID = "tblCsAnPrjEg8nFP"
+FEISHU_PRODUCTION_ACTION_TABLE_ID = "tblaJg024D4gOEMC"
+FEISHU_PRODUCTION_MATERIAL_RECIPE_TABLE_ID = "tblwn1whP8Uz6KPC"
+FEISHU_PRODUCTION_RESULT_AUTOMATION_TABLE_ID = "tblJP3ckhAW780UD"
 # Existing USER CLASS table; required by User Management and Case assignment options.
 FEISHU_USER_TABLE_ID = "tblH0ORSMjLeqPZA"
 FEISHU_TINECO_TOC_UNIT_TABLE_ID = "tblztQK3EhDAw2Wm"
@@ -28,6 +33,9 @@ FEISHU_PICKING_LIST_TABLE_ID = "tblRfLgo1jIQkzmi"
 WAREHOUSE_TIME_ZONE = "America/Toronto"
 OPENAI_COMMAND_MODEL = "gpt-5.6-luna"
 OPENAI_COMMAND_DIAGNOSTICS = "true"
+# Milestone 4.3A safety gate. Deployment alone must never activate production
+# result automation. A later controlled activation must change this explicitly.
+PRODUCTION_RESULT_AUTOMATION_ENABLED = "false"
 
 # Local Milestone V1.1A-R2 binding. With no production namespace ID, `wrangler
 # dev --local` provisions only Miniflare state. Do not deploy until an approved
@@ -98,3 +106,19 @@ class_name = "CaseCoordinator"
 [[migrations]]
 tag = "cases-v1"
 new_sqlite_classes = ["CaseCoordinator"]
+
+[[durable_objects.bindings]]
+name = "MATERIAL_CONTROL"
+class_name = "MaterialControlCoordinator"
+
+[[migrations]]
+tag = "material-control-v1"
+new_sqlite_classes = ["MaterialControlCoordinator"]
+
+[[durable_objects.bindings]]
+name = "PRODUCTION_RESULT_AUTOMATION"
+class_name = "ProductionResultAutomationCoordinator"
+
+[[migrations]]
+tag = "production-result-automation-v1"
+new_sqlite_classes = ["ProductionResultAutomationCoordinator"]

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRequest } from '../src/index.js';
-import { isMutationRequest,localAuthorizedMutationAllowed,shouldBlockProductionMutation } from '../src/security/mutation-guard.js';
+import { isMutationRequest,localAuthorizedMutationAllowed,materialControlLocalIntegrationAllowed,materialControlLocalIntegrationEnabled,shouldBlockProductionMutation } from '../src/security/mutation-guard.js';
 
 const origin='http://127.0.0.1:5501';
 const base={ALLOWED_ORIGINS:origin,FEISHU_DATA_ENVIRONMENT:'production',WORKER_RUNTIME_ENVIRONMENT:'development'};
@@ -10,7 +10,7 @@ const request=(path,body={})=>new Request(`http://127.0.0.1:8787${path}`,{method
 const productionRequest=(path,body={})=>{const value=request(path,body);Object.defineProperty(value,'cf',{value:{colo:'YYZ'}});return value;};
 
 test('local runtime blocks production-data mutation routes before any coordinator runs',async()=>{
- for(const path of ['/api/b044/put-away/create-picking-list','/api/b044/put-away/cancel-picking-list','/api/b044/put-away/reconcile/execute','/api/tineco-toc/begin','/api/receiving','/api/location-move','/api/clients','/api/users/create','/api/operation-news','/api/download-center/register']){
+ for(const path of ['/api/b044/put-away/create-picking-list','/api/b044/put-away/cancel-picking-list','/api/b044/put-away/reconcile/execute','/api/tineco-toc/begin','/api/receiving','/api/location-move','/api/clients','/api/users/create','/api/operation-news','/api/download-center/register','/api/material-control/materials','/api/material-control/operations/check-in']){
   const response=await handleRequest(request(path),configured),payload=await response.json();
   assert.equal(response.status,403,path);assert.equal(payload.error.code,'LOCAL_PRODUCTION_MUTATION_BLOCKED',path);
  }
@@ -22,6 +22,8 @@ test('read-only B044 diagnosis remains available in local runtime against produc
  const response=await handleRequest(request('/api/b044/put-away/reconcile/diagnose'),env);
  assert.equal(response.status,200);assert.equal(called,true);
 });
+
+test('Material Control Hook Up POST is narrowly classified read-only while every other Material Control POST remains guarded',()=>{assert.equal(isMutationRequest('material-control',{action:'production-source-hook-up',readOnly:true},'POST'),false);assert.equal(isMutationRequest('material-control',{action:'production-source-hook-up'},'POST'),true);assert.equal(isMutationRequest('material-control',{action:'materials',readOnly:false},'POST'),true);});
 
 test('production Cloudflare runtime preserves authorized production mutation behavior',async()=>{
  let b044=false,tineco=false;const env={...configured,WORKER_RUNTIME_ENVIRONMENT:'production',PRODUCTION_MUTATION_AUTHORIZATION:'test-only-production-authorization',B044_PUT_AWAY:{idFromName:name=>name,get:()=>({fetch:async()=>{b044=true;return Response.json({ok:true,data:{phase:'operational'}});}})},TINECO_TOC:{idFromName:name=>name,get:()=>({fetch:async()=>{tineco=true;return Response.json({ok:true,data:{phase:'draft'}});}})}};
@@ -97,8 +99,12 @@ test('controlled Download Centre E2E is explicit, development-only and registrat
 });
 
 test('mutation classification covers shared operational writers and retains explicit read-only POST routes',()=>{
- for(const route of ['b044-create','b044-cancel','b044-reconcile-execute','tineco-begin','receive','location-move','client-create','users-create','sops-create','part-used-report-create','operation-news','download-center'])assert.equal(isMutationRequest(route,null,'POST'),true,route);
+ for(const route of ['b044-create','b044-cancel','b044-reconcile-execute','tineco-begin','receive','location-move','client-create','users-create','sops-create','part-used-report-create','operation-news','download-center','material-control'])assert.equal(isMutationRequest(route,{action:'check-in'},'POST'),true,route);
  assert.equal(isMutationRequest('operation-news',null,'PATCH'),true);
  for(const route of ['b044-prepare','b044-recover','b044-reconcile','b044-reconcile-diagnose','picking-search','inventory-lookup','tineco-inventory','users-list'])assert.equal(isMutationRequest(route,null,'POST'),false,route);
- assert.equal(isMutationRequest('projects',{action:null},'POST'),true);assert.equal(isMutationRequest('cases',{action:null},'POST'),true);assert.equal(isMutationRequest('projects',{action:null},'GET'),false);
+ assert.equal(isMutationRequest('projects',{action:null},'POST'),true);assert.equal(isMutationRequest('cases',{action:null},'POST'),true);assert.equal(isMutationRequest('projects',{action:null},'GET'),false);assert.equal(isMutationRequest('material-control',{action:'request-status'},'GET'),false);
 });
+
+test('guarded Material Control integration mode enables normal domain mutations without authorizing unrelated modules',()=>{const env={FEISHU_DATA_ENVIRONMENT:'production',WORKER_RUNTIME_ENVIRONMENT:'development',MATERIAL_CONTROL_LOCAL_AUTOMATION:'enabled'},actions=['materials','material','material-picture','production-actions','production-action','production-action-integration','production-action-recipe','production-action-automation','production-action-starting-begin','production-action-starting-resume','check-in','check-out','adjustment'];assert.equal(materialControlLocalIntegrationEnabled(env),true);for(const action of actions){const route={action,productionActionId:'PA-000001'};assert.equal(materialControlLocalIntegrationAllowed(env,route),true,action);assert.equal(shouldBlockProductionMutation(request('/api/material-control/test'),env,'material-control',route),false,action);}for(const action of ['controlled-real-test-authorize','controlled-real-test-process','production-automation-event','unknown'])assert.equal(materialControlLocalIntegrationAllowed(env,{action}),false,action);for(const route of ['receive','tineco-begin','b044-create','users-create','operation-news'])assert.equal(shouldBlockProductionMutation(request('/api/unrelated'),env,route,null),true,route);});
+
+test('Material Control integration authorization requires the exact server-side development triple guard',()=>{const allowed={FEISHU_DATA_ENVIRONMENT:'production',WORKER_RUNTIME_ENVIRONMENT:'development',MATERIAL_CONTROL_LOCAL_AUTOMATION:'enabled'};for(const env of [{...allowed,MATERIAL_CONTROL_LOCAL_AUTOMATION:'disabled'},{...allowed,FEISHU_DATA_ENVIRONMENT:'local-test'},{...allowed,WORKER_RUNTIME_ENVIRONMENT:'production'},{...allowed,MATERIAL_CONTROL_LOCAL_AUTOMATION:undefined}]){assert.equal(materialControlLocalIntegrationEnabled(env),false);assert.equal(shouldBlockProductionMutation(request('/api/material-control/materials'),env,'material-control',{action:'materials'}),true);}const browser=request('/api/material-control/materials?MATERIAL_CONTROL_LOCAL_AUTOMATION=enabled');browser.headers.set('X-Material-Control-Local-Automation','enabled');assert.equal(shouldBlockProductionMutation(browser,{FEISHU_DATA_ENVIRONMENT:'production',WORKER_RUNTIME_ENVIRONMENT:'development'},'material-control',{action:'materials'}),true);});
