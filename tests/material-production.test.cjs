@@ -406,6 +406,8 @@ test('automation OFF progress stays ON until authoritative verification succeeds
   assert.match(verifying,/VERIFYING AUTOMATION OFF/);
   assert.match(source,/await api\('delete',[\s\S]*?updateOperatorMutationProgress\(host,'off','VERIFYING'[\s\S]*?await api\('get',[\s\S]*?automationEnabled!==false/);
   assert.doesNotMatch(source,/deactivateAutomation[\s\S]{0,1800}setTimeout/);
+  assert.match(source,/deactivateAutomation\(host\)[\s\S]*?if\(!actorUserId\)[\s\S]*?scrollIntoView[\s\S]*?focus\(\)[\s\S]*?window\.confirm/);
+  assert.doesNotMatch(source,/confirmed\?\.checked&&user\.userId/);
 });
 
 test('terminal operator mutation failures replace active wording and remain retryable below 100%',()=>{
