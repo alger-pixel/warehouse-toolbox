@@ -24,7 +24,15 @@ export async function decryptFeishuEvent(encrypted,encryptKey){
 export async function decodeFeishuEventRequest(rawBody,headers,env){
   let outer;try{outer=JSON.parse(rawBody||'{}');}catch{throw eventError('INVALID_JSON','Request body must be valid JSON.',400);}
   const encryptKey=text(env?.FEISHU_EVENT_ENCRYPT_KEY);
-  if(encryptKey){const timestamp=text(headers?.get?.('X-Lark-Request-Timestamp')),nonce=text(headers?.get?.('X-Lark-Request-Nonce')),signature=text(headers?.get?.('X-Lark-Signature'));if(!timestamp||!nonce||!signature)throw eventError('EVENT_SIGNATURE_REQUIRED','Feishu event signature is required.',401);const expected=await calculateFeishuEventSignature({timestamp,nonce,encryptKey,rawBody});if(!equalText(signature.toLowerCase(),expected))throw eventError('EVENT_SIGNATURE_INVALID','Feishu event signature verification failed.',401);if(!text(outer?.encrypt))throw eventError('EVENT_ENCRYPTED_PAYLOAD_REQUIRED','Encrypted Feishu event payload is required.',401);return verifyFeishuEventEnvelope(await decryptFeishuEvent(outer.encrypt,encryptKey),env);}
+  if(encryptKey){
+    if(!text(outer?.encrypt))throw eventError('EVENT_ENCRYPTED_PAYLOAD_REQUIRED','Encrypted Feishu event payload is required.',401);
+    const timestamp=text(headers?.get?.('X-Lark-Request-Timestamp')),nonce=text(headers?.get?.('X-Lark-Request-Nonce')),signature=text(headers?.get?.('X-Lark-Signature')),headerCount=[timestamp,nonce,signature].filter(Boolean).length;
+    if(headerCount===3){const expected=await calculateFeishuEventSignature({timestamp,nonce,encryptKey,rawBody});if(!equalText(signature.toLowerCase(),expected))throw eventError('EVENT_SIGNATURE_INVALID','Feishu event signature verification failed.',401);return verifyFeishuEventEnvelope(await decryptFeishuEvent(outer.encrypt,encryptKey),env);}
+    if(headerCount)throw eventError('EVENT_SIGNATURE_REQUIRED','Feishu event signature is required.',401);
+    const verified=verifyFeishuEventEnvelope(await decryptFeishuEvent(outer.encrypt,encryptKey),env);
+    if(verified.challenge)return verified;
+    throw eventError('EVENT_SIGNATURE_REQUIRED','Feishu event signature is required.',401);
+  }
   if(env?.WORKER_RUNTIME_ENVIRONMENT==='production')throw eventError('EVENT_ENCRYPTION_NOT_CONFIGURED','Encrypted Feishu event security is not configured.',503);
   return verifyFeishuEventEnvelope(outer,env);
 }

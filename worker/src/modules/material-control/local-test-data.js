@@ -1,6 +1,6 @@
 import {createStartingPointEstablishmentWorkflow} from './starting-point-establishment.js';
 import {previewStartingPoint} from './production-automation-runtime.js';
-import {SOURCE_CONTRACT} from './production-result-automation.js';
+import {SOURCE_CONTRACT,isHistoricalSourceExclusion,isSourceGloballyProcessed} from './production-result-automation.js';
 
 export const MATERIAL_LOCAL_TEST_PA_ID='PA-LOCAL-M43B3';
 export const MATERIAL_LOCAL_TEST_MATERIAL_ID='MAT-LOCAL-TEST-001';
@@ -55,8 +55,8 @@ export function createMaterialStartingPointLocalWorkflow(storage){
   const rows=sourceRecords(),ledger={
     get:key=>storage.get(`material-local-ledger:${key}`),
     put:(key,value)=>storage.put(`material-local-ledger:${key}`,value),
-    async putBoundary(entries){for(const entry of entries)await storage.put(`material-local-ledger:${entry.key}`,entry.state);return{written:entries.length};},
-    async verifyBoundary(entries,productionActionId){let verified=0;for(const entry of entries){const saved=await storage.get(`material-local-ledger:${entry.key}`);if(saved?.productionActionId===productionActionId&&saved.sourceQuantity===entry.sourceQuantity&&saved.processedQuantity===entry.sourceQuantity&&saved.pendingDelta===0&&saved.relevantFingerprint===entry.relevantFingerprint)verified++;}return{verified};}
+    async putBoundary(entries){for(const entry of entries){const key=`material-local-ledger:${entry.key}`,saved=await storage.get(key);if(!isHistoricalSourceExclusion(saved)&&!isSourceGloballyProcessed(saved))await storage.put(key,entry.state);}return{written:entries.length};},
+    async verifyBoundary(entries){let verified=0,historical=0,processed=0,unsafe=0;for(const entry of entries){const saved=await storage.get(`material-local-ledger:${entry.key}`);if(isHistoricalSourceExclusion(saved)){verified++;historical++;}else if(isSourceGloballyProcessed(saved)){verified++;processed++;}else unsafe++;}return{verified,historical,processed,unsafe};}
   };
   return createStartingPointEstablishmentWorkflow({storage,pageSize:40,loadConfiguration:async id=>{if(id!==MATERIAL_LOCAL_TEST_PA_ID)throw Error('LOCAL_TEST_ACTION_NOT_FOUND');return configuration();},listSourcePage:async({pageToken,pageSize})=>{const offset=Number(pageToken||0),items=rows.slice(offset,offset+pageSize),next=offset+items.length;return{items,hasMore:next<rows.length,pageToken:next<rows.length?String(next):''};},ledger});
 }

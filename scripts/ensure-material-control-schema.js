@@ -18,6 +18,7 @@ const TARGETS = [
       { name: 'MATERIAL NAME', type: 1 },
       { name: 'MATERIAL CATEGORY', type: 3, options: ['PACKAGING', 'PRODUCTION SUPPLY', 'CLEANING', 'OFFICE', 'OTHER'] },
       { name: 'UNIT', type: 3, options: ['PCS', 'ROLL', 'BOX', 'PACK', 'SET', 'KG', 'L', 'M', 'PAIR', 'OTHER'] },
+      { name: 'STATUS', type: 3, options: ['ACTIVE', 'INACTIVE'] },
       { name: 'PACKING SIZE', type: 1 },
       { name: 'CURRENT QUANTITY', type: 2, formatter: '0.00' },
       { name: 'CURRENT LOCATION', type: 1 },

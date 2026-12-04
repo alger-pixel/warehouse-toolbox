@@ -7,6 +7,9 @@
     "worker:check": "node scripts/check-worker-config.js",
     "worker:deploy": "npm run worker:check && npx wrangler deploy --config worker/wrangler.toml",
     "frontend:dev": "node scripts/local-dev-server.js",
+    "material-automation:ingress": "node scripts/material-automation-callback-proxy.js",
+    "material-automation:ready": "node scripts/material-automation-readiness.js",
+    "material-automation:dev": "node scripts/material-automation-local.js",
     "dev": "node scripts/local-dev.js"
   }
 }

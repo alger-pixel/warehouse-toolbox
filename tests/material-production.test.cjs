@@ -188,7 +188,7 @@ test('Operator selection reuses the USER CLASS directory philosophy and retains 
 });
 
 test('every Material Control mutation surface uses the shared controlled Operator picker',()=>{
-  assert.equal((source.match(/\$\{operatorPicker\(\)\}/g)||[]).length,5);
+  assert.equal((source.match(/\$\{operatorPicker\(\)\}/g)||[]).length,7);
   assert.match(source,/api\('post','\/api\/users\/list',\{\}\)/);
   assert.match(source,/operatorLoad/);
   assert.match(source,/status==='Active'/);
@@ -297,9 +297,11 @@ test('Production Action automation UI shows readiness while excluding Starting P
   assert.match(markup,/data-inventory-confirm/);
   assert.match(markup,/data-activation-confirm-submit disabled/);
   for(const text of ['SYNC STARTING POINT','ESTABLISH STARTING POINT','SCANNED','BASELINED','PREVIEW — READ ONLY'])assert.ok(!markup.includes(text),text);
-  assert.match(markup,/AUTOMATION BOUNDARY[\s\S]*Not established/);
+  assert.match(markup,/STARTING POINT[\s\S]*Not established[\s\S]*WAIT TIME[\s\S]*5 MIN/);
   assert.doesNotMatch(markup,/HISTORICAL INVENTORY RECONSTRUCTION/);
 });
+
+test('enabled valid automation renders Configuration READY and runtime ON independently',()=>{const api=moduleApi()._test,item={productionActionId:'PA-000005',productionName:'TINECO TOB'},ready=api.automationDialog(item,{state:'ON',configuration:{enabled:true},automation:{automationEnabled:true},startingPoint:{status:'ESTABLISHED'}},{items:[]}),invalid=api.automationDialog(item,{state:'CONFIGURATION_INCOMPLETE',configuration:{enabled:true},automation:{automationEnabled:true},startingPoint:{status:'ESTABLISHED'}},{items:[]});assert.match(ready,/CONFIGURATION[\s\S]*READY[\s\S]*AUTOMATION[\s\S]*ON/);assert.doesNotMatch(ready,/NEEDS ATTENTION/);assert.match(invalid,/CONFIGURATION[\s\S]*NEEDS ATTENTION[\s\S]*AUTOMATION[\s\S]*ON/);});
 
 test('automation activation confirmation is compact, labeled, responsive, and transitions to real request progress',()=>{
   const api=moduleApi()._test,markup=api.automationDialog({productionActionId:'PA-000001',productionName:'TINECO TOB'},{state:'READY_FOR_SYNC',configuration:{},startingPoint:{}},{items:[{materialSku:'MAT-000002',usagePerProductionUnit:1,unitSnapshot:'PCS',status:'ACTIVE'}]});
@@ -317,6 +319,12 @@ test('automation activation confirmation is compact, labeled, responsive, and tr
 });
 
 test('normal Production Action UI does not expose controlled real-Lark engineering actions',()=>{const api=moduleApi()._test,item={productionActionId:'PA-000001',productionName:'TINECO TOB'},data={state:'READY_FOR_SYNC',configuration:{},startingPoint:{status:'NOT_ESTABLISHED'},infrastructure:{controlledRealTestMode:true}},markup=api.automationDialog(item,data,{items:[]});for(const text of ['CONTROLLED REAL LARK TEST','CAPTURE SOURCE BOUNDARY','FIND NEW RECORD','AUTHORIZE ONE RECORD','CHECK / PROCESS WHEN DUE'])assert.ok(!markup.includes(text),text);assert.doesNotMatch(source,/data-controlled-(capture|find|authorize|process)/);assert.doesNotMatch(source,/localMutationAuthorized\s*=\s*true/);});
+
+test('failed activation remains visible with a truthful safe reconciliation message',()=>{const api=moduleApi()._test,markup=api.automationDialog({productionActionId:'PA-000004',productionName:'26IN'},{state:'READY_FOR_SYNC',configuration:{},automation:{automationEnabled:false,activation:{status:'REQUIRES_RECONCILIATION',stage:'ATTENTION_REQUIRED',safeErrorCode:'STARTING_POINT_FINAL_COUNT_MISMATCH'}},startingPoint:{status:'REQUIRES_RECONCILIATION',safeErrorCode:'STARTING_POINT_FINAL_COUNT_MISMATCH'}},{items:[]});for(const text of ['ACTIVATION FAILED','ATTENTION REQUIRED','Historical starting-point data requires reconciliation.'])assert.ok(markup.includes(text),text);assert.doesNotMatch(markup,/AUTOMATION ON/);});
+
+test('Maintenance remove confirmations identify the record, require an operator, and warn before deletion',()=>{const api=moduleApi()._test,material=api.removeDialog('material',{materialSku:'MAT-1',materialName:'Box',displayName:'10*10*10 - Box'}),action=api.removeDialog('action',{productionActionId:'PA-1',clientId:'TINECO',productionName:'TOB'});for(const text of ['Remove Material?','MAT-1','10*10*10 - Box','This permanently removes the Material master record.','REMOVE MATERIAL'])assert.ok(material.includes(text),text);for(const text of ['Remove Production Action?','PA-1','TINECO','TOB','This permanently removes the Production Action.','REMOVE PRODUCTION ACTION'])assert.ok(action.includes(text),text);assert.match(material,/data-operator-picker/);assert.match(action,/data-operator-picker/);assert.match(source,/data-remove-material/);assert.match(source,/data-remove-action/);assert.match(source,/data-dialog-close>CANCEL/);});
+
+test('Maintenance removal is Worker-routed and refreshes only after success',()=>{assert.match(source,/api\('delete',kind==='material'/);assert.match(source,/await loadMaintenance\(\);form\.closest\('dialog'\)\.close\(\)/);assert.match(source,/catch\(error\)\{status\.textContent=error\.message;/);assert.doesNotMatch(source,/location\.reload/);});
 
 test('maintenance tab indicator follows the selected tab state',()=>{const {maintenanceTabs}=moduleApi()._test,materials=maintenanceTabs('materials'),actions=maintenanceTabs('actions');assert.match(materials,/aria-selected="true" data-maintenance-tab="materials"/);assert.match(materials,/aria-selected="false" data-maintenance-tab="actions"/);assert.match(actions,/aria-selected="false" data-maintenance-tab="materials"/);assert.match(actions,/aria-selected="true" data-maintenance-tab="actions"/);assert.match(css,/\.mp-tabs button\[aria-selected="true"\][^{]*\{[^}]*border-color:var\(--mp-green\)/);assert.match(source,/selectMaintenanceTab\(target\.dataset\.maintenanceTab\)/);});
 
@@ -346,6 +354,8 @@ test('Production Action table shows compact AUTO MATERIAL state while preserving
   assert.match(css,/@media\(max-width:760px\)[\s\S]*\.mp-recipe-row/);
 });
 
+test('automation readiness shows callback ownership and pending queue without exposing secrets',()=>{const markup=moduleApi()._test.automationDialog({productionActionId:'PA-1',productionName:'Test'},{configuration:{},startingPoint:{status:'ESTABLISHED'},infrastructure:{callbackOwner:'LOCAL DEVELOPMENT',readiness:{status:'READY'},pendingWaitCount:3,lastEvent:{sourceRecordId:'rec-safe'}}},{items:[]});for(const text of ['CALLBACK OWNER','LOCAL DEVELOPMENT','LOCAL READINESS','READY','PENDING WAITS','3','LATEST CALLBACK','RECEIVED'])assert.ok(markup.includes(text),text);for(const secret of ['FEISHU_EVENT_ENCRYPT_KEY','FEISHU_EVENT_VERIFICATION_TOKEN'])assert.ok(!markup.includes(secret));});
+
 test('automation editor uses a viewport-scale modal with a dedicated scroll body',()=>{
   const markup=moduleApi()._test.automationDialog({productionActionId:'PA-1',productionName:'Test'},{configuration:{},startingPoint:{}},{items:[]});
   assert.match(markup,/mp-automation-editor/);
@@ -368,7 +378,7 @@ test('automation source and recipe controls shrink and wrap without horizontal c
 
 test('automation source uses Lark Hook Up and authoritative compatible selectors',()=>{const api=moduleApi()._test,data={state:'SYNC_OFF',configuration:{matchMode:'EXACT'},startingPoint:{status:'NOT_ESTABLISHED'},sourceDiscovery:{source:{baseId:'App',tableId:'tblA',tableName:'Production',recordCount:142},fields:[{id:'p',name:'【项目】',type:21,projectCompatible:true,quantityCompatible:false},{id:'q',name:'【数量】',type:2,projectCompatible:false,quantityCompatible:true}]}};const markup=api.automationDialog({productionActionId:'PA-1',productionName:'Test'},data,{items:[]});for(const text of ['LARK TABLE LINK','HOOK UP SUCCESSFUL','SELECT FIELDS & MATCHING','【项目】','【数量】','EXACT MATCH','SAVE SOURCE CONFIGURATION'])assert.ok(markup.includes(text),text);assert.ok(markup.includes('data-field-type="21"'));assert.ok(markup.includes('data-field-type="2"'));assert.doesNotMatch(markup,/Source Base<input|Source Table<input|Project Field<input/);});
 
-test('saved automation configuration rehydrates authoritative names without the original URL',()=>{const data={state:'READY_FOR_SYNC',configuration:{sourceBaseId:'App',sourceTableId:'tblA',projectFieldId:'p',quantityFieldId:'q',matchMode:'CONTAINS',matchString:'Tineco TOB',caseSensitive:true,awaitingMinutes:5},startingPoint:{status:'NOT_ESTABLISHED'},infrastructure:{eventReceiver:'READY',eventSubscription:'OFF',reconciliationHandler:'READY',scheduledReconciliation:'OFF',serverGateEnabled:false},sourceDiscovery:{source:{baseId:'App',tableId:'tblA',tableName:'TORONTO - 项目产能记录',recordCount:142},fields:[{id:'p',name:'【项目】',type:21,projectCompatible:true},{id:'q',name:'【翻新成功数量-B级别】',type:2,quantityCompatible:true}]}};const markup=moduleApi()._test.automationDialog({productionActionId:'PA-000001',productionName:'TINECO TOB'},data,{items:[]});for(const text of ['CONNECTED SOURCE','SAVED CONFIGURATION','TORONTO - 项目产能记录','【项目】','【翻新成功数量-B级别】','Tineco TOB','5 MIN','LIVE SYNC INFRASTRUCTURE','CONFIGURATION','READY','AUTOMATION','OFF','AUTOMATION BOUNDARY','Not established'])assert.ok(markup.includes(text),text);assert.match(markup,/data-hook-step hidden/);assert.match(markup,/value="p"[^>]* selected/);assert.match(markup,/value="q"[^>]* selected/);});
+test('saved automation configuration rehydrates authoritative names without the original URL',()=>{const data={state:'READY_FOR_SYNC',configuration:{sourceBaseId:'App',sourceTableId:'tblA',projectFieldId:'p',quantityFieldId:'q',matchMode:'CONTAINS',matchString:'Tineco TOB',caseSensitive:true,awaitingMinutes:5},startingPoint:{status:'NOT_ESTABLISHED'},infrastructure:{eventReceiver:'READY',eventSubscription:'OFF',reconciliationHandler:'READY',scheduledReconciliation:'OFF',serverGateEnabled:false},sourceDiscovery:{source:{baseId:'App',tableId:'tblA',tableName:'TORONTO - 项目产能记录',recordCount:142},fields:[{id:'p',name:'【项目】',type:21,projectCompatible:true},{id:'q',name:'【翻新成功数量-B级别】',type:2,quantityCompatible:true}]}};const markup=moduleApi()._test.automationDialog({productionActionId:'PA-000001',productionName:'TINECO TOB'},data,{items:[]});for(const text of ['CONNECTED SOURCE','SAVED CONFIGURATION','TORONTO - 项目产能记录','【项目】','【翻新成功数量-B级别】','Tineco TOB','5 MIN','AUTOMATION READINESS','CONFIGURATION','READY','AUTOMATION','OFF','STARTING POINT','Not established'])assert.ok(markup.includes(text),text);assert.match(markup,/data-hook-step hidden/);assert.match(markup,/value="p"[^>]* selected/);assert.match(markup,/value="q"[^>]* selected/);});
 
 test('changed saved field contract shows invalid and never silently selects a lookalike',()=>{const data={configuration:{sourceBaseId:'App',sourceTableId:'tblA',projectFieldId:'old',quantityFieldId:'q'},startingPoint:{},sourceDiscovery:{source:{baseId:'App',tableId:'tblA',tableName:'Production'},fields:[{id:'new',name:'【项目】',type:21,projectCompatible:true},{id:'q',name:'Quantity',type:2,quantityCompatible:true}]}};const markup=moduleApi()._test.automationDialog({productionActionId:'PA-1',productionName:'Test'},data,{items:[]});assert.ok(markup.includes('CONFIGURATION INVALID'));assert.doesNotMatch(markup,/value="new"[^>]* selected/);});
 
@@ -420,4 +430,30 @@ test('terminal operator mutation failures replace active wording and remain retr
   assert.match(markup,/AUTOMATION OFF FAILED/);
   assert.doesNotMatch(markup,/data-save-integration disabled/);
   assert.doesNotMatch(markup,/aria-pressed="true" disabled/);
+});
+
+test('Material lifecycle UI distinguishes operational status from stock status and preserves action order',()=>{
+  const api=moduleApi()._test,active=api.lifecycleDialog({materialSku:'MAT-A',materialName:'Box',displayName:'10*10*10 - Box',currentQuantity:40,unit:'PCS',status:'ACTIVE'},'INACTIVE'),inactive=api.lifecycleDialog({materialSku:'MAT-A',materialName:'Box',currentQuantity:40,unit:'PCS',status:'INACTIVE'},'ACTIVE');
+  for(const text of ['Deactivate Material?','MAT-A','10*10*10 - Box','40 PCS','DEACTIVATE MATERIAL','remain in historical records'])assert.ok(active.includes(text),text);
+  for(const text of ['Reactivate Material?','REACTIVATE MATERIAL','available for operational use again'])assert.ok(inactive.includes(text),text);
+  assert.match(source,/EDIT[\s\S]*ADJUST INVENTORY[\s\S]*DEACTIVATE[\s\S]*REMOVE/);
+  assert.match(source,/ALL MATERIALS[\s\S]*ACTIVE[\s\S]*INACTIVE/);
+  assert.match(source,/mp-lifecycle is-/);
+  assert.match(css,/\.mp-lifecycle\.is-active/);
+  assert.match(css,/\.mp-lifecycle\.is-inactive/);
+});
+
+test('new operations and recipe choices use ACTIVE Materials while Maintenance retains all lifecycle states',()=>{
+  assert.match(source,/materials\?status=ACTIVE&limit=200/);
+  assert.match(source,/materials\.filter\(m=>m\.status==='ACTIVE'\)\.map/);
+  assert.match(source,/loadMaintenance[\s\S]*materials\?limit=200/);
+  assert.match(source,/data-lifecycle-filter/);
+  assert.match(source,/a\.status==='ACTIVE'\?0:1/);
+});
+
+test('Material lifecycle submission uses the authoritative Worker route and selected USER CLASS identity',()=>{
+  assert.match(source,/api\/material-control\/materials\/\$\{encodeURIComponent\(sku\)\}\/lifecycle/);
+  assert.match(source,/actorUserId:actor,status:targetStatus,expectedStatus/);
+  assert.match(source,/Select an Operator from USER CLASS/);
+  assert.doesNotMatch(source,/localStorage[^\n]*status|stockStatus\s*=\s*targetStatus/);
 });
