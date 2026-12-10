@@ -11,6 +11,7 @@ export function getFeishuConfig(env) {
     clientTableId: env.FEISHU_CLIENT_TABLE_ID.trim(),
     tinecoTocUnitTableId: typeof env.FEISHU_TINECO_TOC_UNIT_TABLE_ID === "string" ? env.FEISHU_TINECO_TOC_UNIT_TABLE_ID.trim() : "",
     userTableId: typeof env.FEISHU_USER_TABLE_ID === "string" ? env.FEISHU_USER_TABLE_ID.trim() : "",
+    userWorkLogTableId: typeof env.FEISHU_USER_WORK_LOG_TABLE_ID === "string" ? env.FEISHU_USER_WORK_LOG_TABLE_ID.trim() : "",
     toolTableId: typeof env.FEISHU_TOOL_TABLE_ID === "string" ? env.FEISHU_TOOL_TABLE_ID.trim() : "",
     pickingListTableId: typeof env.FEISHU_PICKING_LIST_TABLE_ID === "string" ? env.FEISHU_PICKING_LIST_TABLE_ID.trim() : "",
     safetyIconTableId: typeof env.FEISHU_SAFETY_ICON_TABLE_ID === "string" ? env.FEISHU_SAFETY_ICON_TABLE_ID.trim() : "",

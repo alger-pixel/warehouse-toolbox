@@ -28,6 +28,10 @@ export function createFeishuRecordService(authService, options = {}) {
   }
 
   return {
+    async createTable({ appToken, name, defaultViewName = 'Grid', fields = [] }) {
+      const data = await request(`${API_ROOT}/apps/${encodeURIComponent(appToken)}/tables`, { method:'POST', body:JSON.stringify({ table:{ name, default_view_name:defaultViewName, fields } }) }, 'table creation');
+      return {table_id:data.table_id,default_view_id:data.default_view_id,field_id_list:data.field_id_list||[]};
+    },
     async listTables({ appToken }) {
       const tables = []; let pageToken = "";
       do {
