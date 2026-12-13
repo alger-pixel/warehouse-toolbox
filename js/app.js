@@ -17,6 +17,7 @@
     search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
     arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>',
     match: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M5 7h.01M8 12h11M5 12h.01M8 17h11M5 17h.01"/></svg>',
+    pairing: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5 14.5 9M7.2 16.8l-1.4 1.4a2.8 2.8 0 0 1-4-4l4-4a2.8 2.8 0 0 1 4 0M16.8 7.2l1.4-1.4a2.8 2.8 0 1 1 4 4l-4 4a2.8 2.8 0 0 1-4 0"/></svg>',
     sort: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h8M4 17h5M18 5v14m0 0-3-3m3 3 3-3"/></svg>',
     count: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 13h5"/></svg>',
     data: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/><circle cx="7" cy="6" r="1"/></svg>',

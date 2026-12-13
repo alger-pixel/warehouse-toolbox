@@ -15,6 +15,8 @@ kbd { min-width: 21px; padding: 1px 6px; border: 1px solid var(--border-color); 
 .theme-icon-moon { display: none; } [data-theme="light"] .theme-icon-sun { display: none; } [data-theme="light"] .theme-icon-moon { display: block; }
 /* Registry theme names map to centralized tool identity tokens. */
 [data-tool-theme="matching"] { --current-tool-color: var(--tool-matching); --current-tool-soft: var(--tool-matching-soft); --current-tool-text: var(--tool-matching-text); --current-tool-soft-text: var(--tool-matching-soft-text); }
+[data-tool-theme="pairing"] { --current-tool-color: #6844a4; --current-tool-soft: #eee8f8; --current-tool-text: #fff; --current-tool-soft-text: #38245c; }
+[data-theme="dark"] [data-tool-theme="pairing"] { --current-tool-color: #59378f; --current-tool-soft: #2b213d; --current-tool-text: #fff; --current-tool-soft-text: #e7dafb; }
 [data-tool-theme="sorting"] { --current-tool-color: var(--tool-sorting); --current-tool-soft: var(--tool-sorting-soft); --current-tool-text: var(--tool-sorting-text); --current-tool-soft-text: var(--tool-sorting-soft-text); }
 [data-tool-theme="counting"] { --current-tool-color: var(--tool-counting); --current-tool-soft: var(--tool-counting-soft); --current-tool-text: var(--tool-counting-text); --current-tool-soft-text: var(--tool-counting-soft-text); }
 [data-tool-theme="cleaning"] { --current-tool-color: var(--tool-cleaning); --current-tool-soft: var(--tool-cleaning-soft); --current-tool-text: var(--tool-cleaning-text); --current-tool-soft-text: var(--tool-cleaning-soft-text); }

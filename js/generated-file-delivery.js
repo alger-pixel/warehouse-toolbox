@@ -12,7 +12,7 @@
   if(active.has(generatorKey))return {accepted:false,downloaded:false,archived:false};
   if(!generatorKey||!validFileName(fileName,'.xlsx')||!workbook||!XLSX?.write)throw Error('Excel export is unavailable.');
   active.add(generatorKey);
-  try{onProgress({stage:'serializing'});const serialized=XLSX.write(workbook,{type:'array',bookType:'xlsx',compression:true}),bytes=serialized instanceof Uint8Array?serialized:new Uint8Array(serialized);onProgress({stage:'serialized',byteLength:bytes.byteLength});download(bytes,fileName);onProgress({stage:'downloaded',byteLength:bytes.byteLength});
+  try{onProgress({stage:'serializing'});const serialized=workbook?.xlsx?.writeBuffer?await workbook.xlsx.writeBuffer():XLSX.write(workbook,{type:'array',bookType:'xlsx',compression:true}),bytes=serialized instanceof Uint8Array?serialized:new Uint8Array(serialized);onProgress({stage:'serialized',byteLength:bytes.byteLength});download(bytes,fileName);onProgress({stage:'downloaded',byteLength:bytes.byteLength});
    try{onProgress({stage:'archiving',byteLength:bytes.byteLength});const saved=await window.MkiteDownloadCenterApi.registerGenerated({generatorKey,bytes,fileName,mimeType:XLSX_MIME,requestId:requestId(),parameters});if(saved.status!=='READY')throw Error('Archive is not ready.');notify('Excel downloaded and saved to Download Centre.');onProgress({stage:'complete',archived:true,byteLength:bytes.byteLength});return {accepted:true,downloaded:true,archived:true,data:saved};}
    catch{notify('Excel downloaded. Could not save to Download Centre.');onProgress({stage:'complete',archived:false,byteLength:bytes.byteLength});return {accepted:true,downloaded:true,archived:false};}
   }finally{active.delete(generatorKey);}
